@@ -1,0 +1,49 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { readSessionToken, SESSION_COOKIE } from "@/lib/auth-token";
+
+const PUBLIC_PREFIXES = [
+  "/login",
+  "/api/auth/login",
+  "/api/health",
+  "/api/image",
+  "/manifest.webmanifest",
+  "/sw.js",
+  "/icons/",
+  "/fonts/",
+  "/logo.svg",
+  "/favicon.ico",
+];
+
+function isPublic(pathname: string) {
+  return PUBLIC_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(prefix));
+}
+
+export async function middleware(request: NextRequest) {
+  const { pathname, search } = request.nextUrl;
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
+  const session = await readSessionToken(token);
+
+  if (pathname === "/login" && session) {
+    return NextResponse.redirect(new URL("/", request.url));
+  }
+
+  if (isPublic(pathname)) return NextResponse.next();
+
+  if (!session) {
+    if (pathname.startsWith("/api/")) {
+      return NextResponse.json(
+        { data: null, error: { code: "UNAUTHORIZED", message: "需要登录" }, meta: null },
+        { status: 401 },
+      );
+    }
+    const loginUrl = new URL("/login", request.url);
+    if (pathname !== "/") loginUrl.searchParams.set("next", `${pathname}${search}`);
+    return NextResponse.redirect(loginUrl);
+  }
+
+  return NextResponse.next();
+}
+
+export const config = {
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+};

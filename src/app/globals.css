@@ -1,0 +1,571 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@font-face {
+  font-family: "Instrument Serif";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/instrument-serif-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+    U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Instrument Serif";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/instrument-serif-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
+    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4,
+    U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Instrument Serif";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/instrument-serif-italic-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/inter-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+    U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/inter-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
+    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4,
+    U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root {
+  --bg: #f7f5f0;
+  --bg-deep: #efece4;
+  --surface: #ffffff;
+  --surface-2: #f2efe8;
+  --surface-3: #e9e5db;
+  --fg: #191713;
+  --fg-soft: #3d3933;
+  --muted: #7c766b;
+  --line: rgba(25, 23, 19, 0.1);
+  --line-strong: rgba(25, 23, 19, 0.18);
+  --accent: #8a6d3b;
+  --section: #6b7280;
+  --ring: rgba(25, 23, 19, 0.35);
+  --shadow-color: 25 23 19;
+  --radius: 0.875rem;
+  --font-display: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", "Book Antiqua",
+    "Songti SC", "Noto Serif SC", "Source Han Serif SC", serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", "Segoe UI Mono", Menlo, monospace;
+
+  /* affectUI theme bridge */
+  --aui-ink: var(--fg);
+  --aui-surface: var(--surface);
+  --aui-subtle: var(--surface-2);
+  --aui-border: var(--line-strong);
+  --aui-border-strong: var(--line-strong);
+  --aui-placeholder: color-mix(in srgb, var(--muted) 65%, transparent);
+  --aui-muted: var(--muted);
+  --aui-radius: 10px;
+  --aui-font: var(--font-sans);
+  --aui-focus: color-mix(in srgb, var(--accent) 70%, transparent);
+  --aui-danger: #c4320a;
+  --aui-danger-soft: color-mix(in srgb, #c4320a 12%, transparent);
+  --aui-success: #1e8a4f;
+  --aui-success-soft: color-mix(in srgb, #1e8a4f 12%, transparent);
+  --aui-info: #2456d6;
+  --aui-info-soft: color-mix(in srgb, #2456d6 12%, transparent);
+  --aui-warning: #b25e00;
+  --aui-warning-soft: color-mix(in srgb, #b25e00 12%, transparent);
+}
+
+.dark {
+  --bg: #0a0a0b;
+  --bg-deep: #060607;
+  --surface: #121214;
+  --surface-2: #17171a;
+  --surface-3: #1e1e22;
+  --fg: #f3f0e9;
+  --fg-soft: #d6d2c8;
+  --muted: #8d8a82;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --accent: #d9b978;
+  --section: #9ca3af;
+  --ring: rgba(243, 240, 233, 0.4);
+  --shadow-color: 0 0 0;
+  --aui-danger: #ff8a7a;
+  --aui-danger-soft: color-mix(in srgb, #ff6b5f 16%, transparent);
+  --aui-success: #5fc88a;
+  --aui-success-soft: color-mix(in srgb, #5fc88a 14%, transparent);
+  --aui-info: #8ab4ff;
+  --aui-info-soft: color-mix(in srgb, #8ab4ff 14%, transparent);
+  --aui-warning: #ffb35c;
+  --aui-warning-soft: color-mix(in srgb, #ffb35c 14%, transparent);
+}
+
+[data-section="games"] {
+  --section: #3b6fd4;
+}
+[data-section="movies"] {
+  --section: #d94f3d;
+}
+[data-section="anime"] {
+  --section: #c2438f;
+}
+[data-section="books"] {
+  --section: #2f9e57;
+}
+
+.dark [data-section="games"] {
+  --section: #7ba7ff;
+}
+.dark [data-section="movies"] {
+  --section: #ff8a72;
+}
+.dark [data-section="anime"] {
+  --section: #f78ac6;
+}
+.dark [data-section="books"] {
+  --section: #86d99a;
+}
+
+[data-section="stats"] {
+  --section: var(--accent);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg-deep: var(--bg-deep);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-ink: var(--fg);
+  --color-ink-soft: var(--fg-soft);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-section: var(--section);
+  --font-display: var(--font-display);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --radius-xl: 1rem;
+  --radius-2xl: 1.25rem;
+  --radius-3xl: 1.75rem;
+}
+
+@layer base {
+  * {
+    border-color: var(--line);
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01";
+    font-size: 16px;
+    line-height: 1.6;
+    min-height: 100vh;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--section) 35%, transparent);
+    color: var(--fg);
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  input,
+  textarea,
+  select,
+  button {
+    font: inherit;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--section);
+    outline-offset: 2px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--fg) 14%, transparent);
+    border-radius: 999px;
+    border: 3px solid var(--bg);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--fg) 25%, transparent);
+  }
+}
+
+@layer components {
+  .display {
+    font-family: var(--font-display);
+    font-weight: 400;
+    letter-spacing: -0.015em;
+  }
+
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .surface-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+
+  .hairline {
+    background: var(--line);
+    height: 1px;
+    width: 100%;
+  }
+
+  /* Monochrome brand mark: the supplied SVG has white lettering and a black
+     glasses glyph, so a plain <img> would lose one half in either theme.
+     Masking paints every opaque shape with the current foreground colour. */
+  .logo-mark {
+    display: block;
+    height: 3.25rem;
+    width: 9.25rem;
+    flex-shrink: 0;
+    background-color: var(--fg);
+    -webkit-mask: url("/logo.svg") no-repeat left center / contain;
+    mask: url("/logo.svg") no-repeat left center / contain;
+  }
+
+  .logo-mark-sm {
+    height: 2.125rem;
+    width: 6.05rem;
+  }
+
+  .grain::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    pointer-events: none;
+    opacity: 0.035;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .shimmer {
+    background: linear-gradient(
+      100deg,
+      color-mix(in srgb, var(--fg) 4%, transparent) 20%,
+      color-mix(in srgb, var(--fg) 9%, transparent) 40%,
+      color-mix(in srgb, var(--fg) 4%, transparent) 60%
+    );
+    background-size: 200% 100%;
+    animation: shimmer 1.6s infinite linear;
+  }
+
+  .fade-up {
+    animation: fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .cover-sheen {
+    position: relative;
+    overflow: hidden;
+  }
+  .cover-sheen::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(140deg, rgba(255, 255, 255, 0.16), transparent 42%);
+    opacity: 0;
+    transition: opacity 0.4s ease;
+    pointer-events: none;
+  }
+  .group:hover .cover-sheen::after {
+    opacity: 1;
+  }
+
+  .markdown {
+    font-size: 16px;
+    line-height: 1.85;
+    color: var(--fg-soft);
+  }
+  .markdown p {
+    margin-block: 0.75em;
+  }
+  .markdown h1,
+  .markdown h2,
+  .markdown h3 {
+    font-family: var(--font-display);
+    color: var(--fg);
+    margin-block: 1.2em 0.5em;
+    line-height: 1.25;
+  }
+  .markdown h1 {
+    font-size: 1.6em;
+  }
+  .markdown h2 {
+    font-size: 1.35em;
+  }
+  .markdown h3 {
+    font-size: 1.15em;
+  }
+  .markdown ul,
+  .markdown ol {
+    padding-left: 1.4em;
+    margin-block: 0.75em;
+  }
+  .markdown ul {
+    list-style: disc;
+  }
+  .markdown ol {
+    list-style: decimal;
+  }
+  .markdown blockquote {
+    border-left: 2px solid var(--section);
+    padding-left: 1em;
+    color: var(--muted);
+    margin-block: 1em;
+  }
+  .markdown code {
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+    background: var(--surface-2);
+    padding: 0.15em 0.4em;
+    border-radius: 4px;
+  }
+  .markdown pre {
+    background: var(--surface-2);
+    padding: 1em;
+    border-radius: 8px;
+    overflow-x: auto;
+    margin-block: 1em;
+  }
+  .markdown a {
+    color: var(--section);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .markdown hr {
+    border-color: var(--line);
+    margin-block: 1.5em;
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  :root,
+  .dark {
+    --bg: #ffffff;
+    --bg-deep: #ffffff;
+    --surface: #ffffff;
+    --surface-2: #f4f2ed;
+    --surface-3: #ebe8e1;
+    --fg: #15130f;
+    --fg-soft: #332f28;
+    --muted: #5f594f;
+    --line: rgba(21, 19, 15, 0.12);
+    --line-strong: rgba(21, 19, 15, 0.22);
+    --accent: #7a5c2c;
+    --section: #6f6656;
+  }
+  body {
+    background: #fff !important;
+    font-size: 12px;
+  }
+  aside,
+  nav,
+  .no-print {
+    display: none !important;
+  }
+  main {
+    padding: 0 !important;
+  }
+  .grain::before {
+    display: none;
+  }
+  .print-block {
+    break-inside: avoid;
+  }
+}
+
+/* affectUI button – project bridges (accent section colour, compact icon sizes) */
+.ui-button > .ui-button__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ui-button > .ui-button__label > svg,
+.ui-button > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.ui-button[data-variant="primary"].ui-button--accent {
+  background: var(--section);
+  border-color: transparent;
+  color: #0a0a0b;
+  box-shadow:
+    0 6px 24px -8px var(--section),
+    0 0 0 1px color-mix(in srgb, var(--section) 55%, transparent);
+}
+.ui-button[data-variant="primary"].ui-button--accent:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--section) 86%, white);
+}
+.ui-button[data-variant="secondary"].ui-button--subtle {
+  background: var(--surface-2);
+  border-color: transparent;
+  box-shadow: none;
+}
+.ui-button[data-variant="ghost"].ui-button--link {
+  height: auto;
+  padding: 0;
+  background: transparent;
+  color: var(--section);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ui-button.ui-button--icon {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+.ui-button.ui-button--icon-sm {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+.ui-button.ui-button--icon > .ui-button__label > svg,
+.ui-button.ui-button--icon-sm > .ui-button__label > svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* affectUI badge – section tint and outline variants */
+.ui-bdg[data-tone].ui-bdg--section {
+  background: color-mix(in srgb, var(--section) 14%, transparent);
+  color: var(--section);
+}
+.ui-bdg[data-tone].ui-bdg--outline {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--muted);
+}
+
+/* affectUI select – use the project's hover surface for the gliding highlight */
+.ui-sel.ui-sel {
+  --ui-sel-glow: var(--surface-2);
+}
+
+/* ------------------------------------------------------------------ type scale
+   Titles keep their sizes; body copy, metadata and controls sit one step larger
+   so dense screens stay readable. Unlayered on purpose: these replace the
+   generated Tailwind utilities of the same name. */
+.text-xs { font-size: 13px; }
+.text-sm { font-size: 15px; }
+.text-\[8px\] { font-size: 10px; }
+.text-\[9px\] { font-size: 11px; }
+.text-\[10px\] { font-size: 12px; }
+.text-\[11px\] { font-size: 12.5px; }
+.text-\[12px\] { font-size: 13px; }
+.text-\[12\.5px\] { font-size: 13.5px; }
+.text-\[13px\] { font-size: 14px; }
+.text-\[13\.5px\] { font-size: 14.5px; }
+.text-\[14px\] { font-size: 15px; }
+.text-\[14\.5px\] { font-size: 15.5px; }
+.text-\[15px\] { font-size: 16px; }
+
+/* affectUI controls follow the same scale */
+.ui-button.ui-button { --fs: 15px; }
+.ui-button.ui-button[data-size="sm"] { --fs: 14px; }
+.ui-button.ui-button[data-size="lg"] { --fs: 16px; }
+.ui-bdg.ui-bdg { font-size: 12px; }
+.ui-sel.ui-sel { font-size: 14px; }
+.ui-sel.ui-sel[data-size="sm"] { --fs: 14px; }
+.ui-sel .ui-sel__label { font-size: 14px; }
+.ui-sel .ui-sel__option { font-size: 14px; }
+.ui-sel .ui-sel__message { font-size: 13px; }

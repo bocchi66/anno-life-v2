@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: anon
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required in .env}
+      POSTGRES_DB: anonlife
+    volumes:
+      - anon_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U anon -d anonlife"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://anon:${POSTGRES_PASSWORD}@db:5432/anonlife
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD is required in .env}
+      TZ: ${TZ:-Asia/Shanghai}
+      NODE_ENV: production
+      IMAGE_CACHE_DIR: /data/images
+      # Optional: outbound proxy for TMDB / Bangumi / Steam.
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - anon_images:/data/images
+    # Only the host's local reverse proxy (BaoTa/Nginx) needs this port.
+    ports:
+      - "127.0.0.1:3100:3100"
+
+volumes:
+  anon_pgdata:
+  anon_images:
