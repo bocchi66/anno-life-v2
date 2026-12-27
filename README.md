@@ -100,13 +100,15 @@ SESSION_SECRET=<随机字符串>
 
 ### Docker Compose
 
+默认拉取预构建好的 `linux/amd64` 精简镜像（无需在低配服务器上编译）：
+
 ```bash
 cp .env.example .env
 # 必填：POSTGRES_PASSWORD / SESSION_SECRET / ADMIN_PASSWORD
-docker compose up -d --build
+docker compose pull && docker compose up -d
 ```
 
-应用只监听 `127.0.0.1:3100`，由服务器的 Nginx / 宝塔反向代理对外提供 HTTPS；PostgreSQL 数据持久化在 `anon_pgdata` 卷中，封面缓存与上传附件分别持久化在 `anon_images` 和 `anon_uploads` 卷中。完整步骤见下方 [部署到服务器（Docker + 宝塔面板）](#部署到服务器docker--宝塔面板)。
+应用只监听 `127.0.0.1:3100`，由服务器的 Nginx / 宝塔反向代理对外提供 HTTPS；PostgreSQL 数据持久化在 `anon_pgdata` 卷中，封面缓存与上传附件分别持久化在 `anon_images` 和 `anon_uploads` 卷中。完整步骤（含阿里云 ACR / Docker Hub 等自定义镜像或本地构建）见下方 [部署到服务器（Docker + 宝塔面板）](#部署到服务器docker--宝塔面板)。
 
 ### 服务端缓存与存储
 
@@ -122,6 +124,7 @@ docker compose up -d --build
 
 | 变量 | 用途 |
 | --- | --- |
+| `APP_IMAGE` | Docker Compose 拉取的镜像地址（默认 `ghcr.io/bocchi66/anno-life-v2:latest`，可改为阿里云 ACR / Docker Hub 等任意仓库） |
 | `DATABASE_URL` | 留空使用 PGlite；填写则连接 PostgreSQL |
 | `POSTGRES_PASSWORD` | Docker Compose 内置 PostgreSQL 的密码（必填） |
 | `ADMIN_PASSWORD` / `ADMIN_PASSWORD_HASH` | 管理员密码或 `pnpm exec tsx scripts/hash-password.ts <密码>` 生成的哈希 |
@@ -315,13 +318,58 @@ TZ=Asia/Shanghai
 - `POSTGRES_PASSWORD` 请使用 hex（不要包含 `@ : / #` 等字符），因为它会拼进 `DATABASE_URL`。
 - `ADMIN_PASSWORD` 只在数据库里还没有密码哈希时生效；首次登录后到「设置 → 安全」修改密码，之后以数据库中的哈希为准。
 
-### 3. 构建、启动与常用命令
+### 3. 拉取镜像、启动与常用命令
+
+> 为避免低配云服务器在 `pnpm build` 时因内存/CPU 不足卡死，默认 `docker-compose.yml` 直接拉取预构建的 `linux/amd64` 瘦身镜像，不在服务器上编译。
+
+按你的镜像托管偏好任选一种方式：
+
+#### 方式一：GitHub Actions 自动构建推到 GHCR（推荐）
+
+每次推送到 `main` 分支，GitHub Actions（[docker-publish.yml](.github/workflows/docker-publish.yml)）会自动构建基于 Next.js `standalone` 的 `linux/amd64` 瘦身镜像，并在临时 PostgreSQL 16 容器中完成真实端到端冒烟验证后，自动推送到 `ghcr.io/bocchi66/anno-life-v2:latest`。
 
 ```bash
-docker compose up -d --build
+# 1) 若 GitHub 仓库或 Package 为私有，服务器首次拉取前先登录 GHCR（使用带 read:packages 权限的 PAT）
+echo "<GITHUB_PAT>" | docker login ghcr.io -u bocchi66 --password-stdin
+#    若已在 GitHub Package 设置里改为 Public，则无需登录
+
+# 2) 拉取并后台启动
+docker compose pull && docker compose up -d
 docker compose ps
 docker compose logs -f app
 ```
+
+#### 方式二：在本地电脑构建并推送到阿里云 ACR / Docker Hub 等
+
+如果服务器访问 `ghcr.io` 较慢，可以在本地电脑（安装 Docker Desktop 后）直接交叉构建 `linux/amd64` 镜像并推送到阿里云容器镜像服务 ACR 或 Docker Hub：
+
+```bash
+# 在本地电脑执行（替换为你自己的镜像仓库地址）
+docker login registry.cn-hangzhou.aliyuncs.com
+docker buildx build --platform linux/amd64 \
+  -t registry.cn-hangzhou.aliyuncs.com/<命名空间>/anno-life-v2:latest \
+  --push .
+```
+
+然后在服务器 `.env` 中覆盖 `APP_IMAGE`，再拉取启动：
+
+```dotenv
+APP_IMAGE=registry.cn-hangzhou.aliyuncs.com/<命名空间>/anno-life-v2:latest
+```
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+#### 方式三：仅高配机器 / 服务器本机编译
+
+如果服务器配置充裕需要本机直接从源码构建，可叠加覆盖文件 `docker-compose.build.yml`：
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+```
+
+---
 
 首次启动会自动执行 `drizzle/` 下的数据库迁移。看到 `Ready` 后检查健康接口：
 
@@ -379,8 +427,8 @@ docker run --rm -v anno-life-v2_anon_uploads:/data -v "$(pwd)":/backup alpine \
 cat backup-2026-01-01-1200.sql | docker compose exec -T db psql -U anon -d anonlife
 
 # 更新版本（更新前建议先备份数据库）
-git pull                       # 如果使用 Git 部署
-docker compose up -d --build
+git pull                       # 同步 compose / .env.example 等配置更新
+docker compose pull && docker compose up -d
 docker compose ps
 ```
 

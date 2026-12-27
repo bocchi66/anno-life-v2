@@ -1,0 +1,160 @@
+name: Build and Publish Docker Image
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+    paths-ignore:
+      - "README.md"
+      - "docs/**"
+      - "DEPLOY.md"
+  workflow_dispatch:
+
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix=sha-
+            type=semver,pattern={{version}}
+
+      - name: Build image for CI smoke test
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: anon-life:ci-test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test standalone container against PostgreSQL 16
+        run: |
+          set -euo pipefail
+          NET_NAME="ci-anon-net"
+          DB_NAME="ci-anon-db"
+          APP_NAME="ci-anon-app"
+          COOKIE_JAR="$(mktemp)"
+
+          cleanup() {
+            rm -f "$COOKIE_JAR"
+            docker rm -f "$APP_NAME" "$DB_NAME" >/dev/null 2>&1 || true
+            docker network rm "$NET_NAME" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          docker network create "$NET_NAME"
+
+          docker run -d --name "$DB_NAME" --network "$NET_NAME" \
+            -e POSTGRES_USER=anon \
+            -e POSTGRES_PASSWORD=citestpg \
+            -e POSTGRES_DB=anonlife \
+            -e TZ=Asia/Shanghai \
+            -e PGTZ=Asia/Shanghai \
+            postgres:16-alpine
+
+          for i in $(seq 1 30); do
+            if docker exec "$DB_NAME" pg_isready -U anon -d anonlife >/dev/null 2>&1; then
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "PostgreSQL did not become ready in time"
+              docker logs "$DB_NAME" || true
+              exit 1
+            fi
+            sleep 1
+          done
+
+          docker run -d --name "$APP_NAME" --network "$NET_NAME" \
+            -p 127.0.0.1:3100:3100 \
+            -e DATABASE_URL="postgres://anon:citestpg@${DB_NAME}:5432/anonlife" \
+            -e SESSION_SECRET="ci_test_session_secret_value_0123456789abcdef" \
+            -e ADMIN_PASSWORD="citestadmin" \
+            -e TZ="Asia/Shanghai" \
+            -e IMAGE_CACHE_DIR="/data/images" \
+            -e UPLOADS_DIR="/data/uploads" \
+            -e ANON_DISABLE_SCHEDULER="1" \
+            anon-life:ci-test
+
+          HEALTH_BODY=""
+          for i in $(seq 1 40); do
+            if HEALTH_BODY="$(curl -sf http://127.0.0.1:3100/api/health 2>/dev/null)"; then
+              if echo "$HEALTH_BODY" | grep -q '"ok":true'; then
+                echo "Healthcheck passed: $HEALTH_BODY"
+                break
+              fi
+            fi
+            if [ "$i" -eq 40 ]; then
+              echo "App container failed healthcheck"
+              docker logs "$APP_NAME" || true
+              exit 1
+            fi
+            sleep 1
+          done
+
+          LOGIN_CODE="$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3100/login)"
+          if [ "$LOGIN_CODE" != "200" ]; then
+            echo "GET /login expected 200, got $LOGIN_CODE"
+            docker logs "$APP_NAME" || true
+            exit 1
+          fi
+
+          LOGIN_RESP="$(curl -sf -c "$COOKIE_JAR" -X POST http://127.0.0.1:3100/api/auth/login \
+            -H "Content-Type: application/json" \
+            -d '{"password":"citestadmin"}')"
+          if ! echo "$LOGIN_RESP" | grep -q '"ok":true'; then
+            echo "POST /api/auth/login failed: $LOGIN_RESP"
+            docker logs "$APP_NAME" || true
+            exit 1
+          fi
+
+          DASH_RESP="$(curl -sf -b "$COOKIE_JAR" http://127.0.0.1:3100/api/dashboard)"
+          if ! echo "$DASH_RESP" | grep -q '"error":null'; then
+            echo "GET /api/dashboard failed: $DASH_RESP"
+            docker logs "$APP_NAME" || true
+            exit 1
+          fi
+
+          echo "Standalone container smoke test passed."
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push verified image to GHCR
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
