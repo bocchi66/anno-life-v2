@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { getDb, schema } from "@/db";
+import { getDb, schema, type DB } from "@/db";
 import type { Entry, EntryStatus, Item, MediaType, NewEntry, ProviderId } from "@/db/schema";
 import type { NormalizedItem } from "@/providers/types";
 import { getProvider } from "@/providers";
@@ -61,8 +61,9 @@ export async function getItemBundle(itemId: string): Promise<ItemBundle | null> 
 async function insertPeople(
   itemId: string,
   people: NonNullable<NormalizedItem["people"]>,
+  dbArg?: DB,
 ): Promise<void> {
-  const db = await getDb();
+  const db = dbArg ?? (await getDb());
   const seen = new Set<string>();
   let ordering = 0;
   for (const person of people.slice(0, 24)) {
@@ -129,112 +130,115 @@ export async function createItemFromMetadata(
       : 1
     : reportedEpisodes;
 
-  const inserted = await db
-    .insert(schema.items)
-    .values({
-      type: meta.type,
-      title: meta.title,
-      originalTitle: meta.originalTitle ?? null,
-      aliases: meta.aliases?.filter(Boolean) ?? [],
-      coverUrl: meta.coverUrl ?? null,
-      backdropUrl: meta.backdropUrl ?? null,
-      summary: meta.summary ?? null,
-      releaseDate,
-      year,
-      genres: meta.genres?.filter(Boolean) ?? [],
-      countries: meta.countries?.filter(Boolean) ?? [],
-      languages: meta.languages?.filter(Boolean) ?? [],
-      externalRating: meta.externalRating ?? null,
-      metadata: {
-        ...((meta.metadata as Record<string, unknown>) ?? {}),
-        ...(meta.details?.episodes ? { episodes: meta.details.episodes } : {}),
-      },
-      metadataUpdatedAt: new Date(),
-    })
-    .returning();
-
-  const item = inserted[0];
-
-  if (meta.details?.game) {
-    await db.insert(schema.gameDetails).values({
-      itemId: item.id,
-      platforms: meta.details.game.platforms ?? [],
-      developers: meta.details.game.developers ?? [],
-      publishers: meta.details.game.publishers ?? [],
-      steamAppid: meta.details.game.steamAppid ?? (meta.provider === "steam" ? Number(meta.externalId) : null),
-      achievementsTotal: meta.details.game.achievementsTotal ?? null,
-      hltbMainHours: meta.details.game.hltbMainHours ? String(meta.details.game.hltbMainHours) : null,
-    });
-  }
-  if (meta.details?.video) {
-    await db.insert(schema.videoDetails).values({
-      itemId: item.id,
-      runtimeMin: meta.details.video.runtimeMin ?? null,
-      seasonsCount: meta.details.video.seasonsCount ?? null,
-      episodesCount,
-      status: isMovieType ? "完结" : meta.details.video.status ?? null,
-      studio: meta.details.video.studio ?? [],
-      network: meta.details.video.network ?? [],
-      seasonYear: meta.details.video.seasonYear ?? year,
-      season: meta.details.video.season ?? null,
-    });
-  }
-  if (meta.details?.book) {
-    await db.insert(schema.bookDetails).values({
-      itemId: item.id,
-      isbn10: meta.details.book.isbn10 ?? null,
-      isbn13: meta.details.book.isbn13 ?? null,
-      publisher: meta.details.book.publisher ?? null,
-      pageCount: meta.details.book.pageCount ?? null,
-      format: meta.details.book.format ?? null,
-      series: meta.details.book.series ?? null,
-      seriesIndex: meta.details.book.seriesIndex ? String(meta.details.book.seriesIndex) : null,
-    });
-  }
-
-  const externalRows: Array<{ itemId: string; provider: ProviderId; externalId: string; url?: string }> = [
-    { itemId: item.id, provider: meta.provider, externalId: meta.externalId, url: meta.url },
-  ];
-  const imdbId = (meta.metadata as Record<string, unknown> | undefined)?.imdbId;
-  if (typeof imdbId === "string" && imdbId) {
-    externalRows.push({ itemId: item.id, provider: "imdb", externalId: imdbId });
-  }
-  if (meta.details?.game?.steamAppid && meta.provider !== "steam") {
-    externalRows.push({
-      itemId: item.id,
-      provider: "steam",
-      externalId: String(meta.details.game.steamAppid),
-    });
-  }
-  for (const row of externalRows) {
-    await db
-      .insert(schema.externalIds)
-      .values(row)
-      .onConflictDoNothing();
-  }
-
-  if (meta.people?.length) await insertPeople(item.id, meta.people);
-
-  let entry: Entry | null = null;
-  if (options.withEntry !== false) {
-    const defaultStatus: EntryStatus = options.status ?? "planned";
-    const insertedEntry = await db
-      .insert(schema.entries)
+  return db.transaction(async (tx) => {
+    const txDb = tx as unknown as DB;
+    const inserted = await tx
+      .insert(schema.items)
       .values({
-        itemId: item.id,
-        status: defaultStatus,
-        progressTotal:
-          meta.type === "game"
-            ? meta.details?.game?.achievementsTotal ?? null
-            : episodesCount ?? meta.details?.book?.pageCount ?? null,
-        ...options.entry,
-        source: options.entry?.source ?? "manual",
+        type: meta.type,
+        title: meta.title,
+        originalTitle: meta.originalTitle ?? null,
+        aliases: meta.aliases?.filter(Boolean) ?? [],
+        coverUrl: meta.coverUrl ?? null,
+        backdropUrl: meta.backdropUrl ?? null,
+        summary: meta.summary ?? null,
+        releaseDate,
+        year,
+        genres: meta.genres?.filter(Boolean) ?? [],
+        countries: meta.countries?.filter(Boolean) ?? [],
+        languages: meta.languages?.filter(Boolean) ?? [],
+        externalRating: meta.externalRating ?? null,
+        metadata: {
+          ...((meta.metadata as Record<string, unknown>) ?? {}),
+          ...(meta.details?.episodes ? { episodes: meta.details.episodes } : {}),
+        },
+        metadataUpdatedAt: new Date(),
       })
       .returning();
-    entry = insertedEntry[0] ?? null;
-  }
 
-  return { item, entry, created: true };
+    const item = inserted[0];
+
+    if (meta.details?.game) {
+      await tx.insert(schema.gameDetails).values({
+        itemId: item.id,
+        platforms: meta.details.game.platforms ?? [],
+        developers: meta.details.game.developers ?? [],
+        publishers: meta.details.game.publishers ?? [],
+        steamAppid: meta.details.game.steamAppid ?? (meta.provider === "steam" ? Number(meta.externalId) : null),
+        achievementsTotal: meta.details.game.achievementsTotal ?? null,
+        hltbMainHours: meta.details.game.hltbMainHours ? String(meta.details.game.hltbMainHours) : null,
+      });
+    }
+    if (meta.details?.video) {
+      await tx.insert(schema.videoDetails).values({
+        itemId: item.id,
+        runtimeMin: meta.details.video.runtimeMin ?? null,
+        seasonsCount: meta.details.video.seasonsCount ?? null,
+        episodesCount,
+        status: isMovieType ? "完结" : meta.details.video.status ?? null,
+        studio: meta.details.video.studio ?? [],
+        network: meta.details.video.network ?? [],
+        seasonYear: meta.details.video.seasonYear ?? year,
+        season: meta.details.video.season ?? null,
+      });
+    }
+    if (meta.details?.book) {
+      await tx.insert(schema.bookDetails).values({
+        itemId: item.id,
+        isbn10: meta.details.book.isbn10 ?? null,
+        isbn13: meta.details.book.isbn13 ?? null,
+        publisher: meta.details.book.publisher ?? null,
+        pageCount: meta.details.book.pageCount ?? null,
+        format: meta.details.book.format ?? null,
+        series: meta.details.book.series ?? null,
+        seriesIndex: meta.details.book.seriesIndex ? String(meta.details.book.seriesIndex) : null,
+      });
+    }
+
+    const externalRows: Array<{ itemId: string; provider: ProviderId; externalId: string; url?: string }> = [
+      { itemId: item.id, provider: meta.provider, externalId: meta.externalId, url: meta.url },
+    ];
+    const imdbId = (meta.metadata as Record<string, unknown> | undefined)?.imdbId;
+    if (typeof imdbId === "string" && imdbId) {
+      externalRows.push({ itemId: item.id, provider: "imdb", externalId: imdbId });
+    }
+    if (meta.details?.game?.steamAppid && meta.provider !== "steam") {
+      externalRows.push({
+        itemId: item.id,
+        provider: "steam",
+        externalId: String(meta.details.game.steamAppid),
+      });
+    }
+    for (const row of externalRows) {
+      await tx
+        .insert(schema.externalIds)
+        .values(row)
+        .onConflictDoNothing();
+    }
+
+    if (meta.people?.length) await insertPeople(item.id, meta.people, txDb);
+
+    let entry: Entry | null = null;
+    if (options.withEntry !== false) {
+      const defaultStatus: EntryStatus = options.status ?? "planned";
+      const insertedEntry = await tx
+        .insert(schema.entries)
+        .values({
+          itemId: item.id,
+          status: defaultStatus,
+          progressTotal:
+            meta.type === "game"
+              ? meta.details?.game?.achievementsTotal ?? null
+              : episodesCount ?? meta.details?.book?.pageCount ?? null,
+          ...options.entry,
+          source: options.entry?.source ?? "manual",
+        })
+        .returning();
+      entry = insertedEntry[0] ?? null;
+    }
+
+    return { item, entry, created: true };
+  });
 }
 
 const REFRESH_PRIMARY_PROVIDERS = new Set<ProviderId>([

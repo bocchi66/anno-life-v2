@@ -30,6 +30,15 @@ export async function middleware(request: NextRequest) {
   if (isPublic(pathname)) return NextResponse.next();
 
   if (!session) {
+    const isBearerPat = /^Bearer\s+anon_pat_/i.test((request.headers.get("authorization") ?? "").trim());
+    if (
+      isBearerPat &&
+      (pathname === "/api/v1" ||
+        pathname.startsWith("/api/v1/") ||
+        (request.method === "GET" && pathname.startsWith("/api/uploads/")))
+    ) {
+      return NextResponse.next();
+    }
     if (pathname.startsWith("/api/")) {
       return NextResponse.json(
         { data: null, error: { code: "UNAUTHORIZED", message: "需要登录" }, meta: null },

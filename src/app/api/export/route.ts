@@ -3,8 +3,12 @@ import { getDb, schema } from "@/db";
 import { fail, handleRouteError } from "@/lib/api";
 import { ANONLIFE_HEADERS, toCsv } from "@/lib/csv";
 import { SECTIONS, type SectionKey } from "@/lib/media";
+import { rejectRevokedSession } from "@/lib/session";
 
 export async function GET(request: Request) {
+  const revoked = await rejectRevokedSession(request);
+  if (revoked) return revoked;
+
   try {
     const url = new URL(request.url);
     const format = url.searchParams.get("format") ?? "json";

@@ -2,31 +2,45 @@
 
 import * as React from "react";
 import {
-  Badge as AffectBadge,
-  type BadgeProps as AffectBadgeProps,
-  type BadgeTone,
-} from "@/components/affectui/badge";
+  Badge as WensityBadge,
+  type BadgeProps as WensityBadgeProps,
+  type BadgeVariant as WensityBadgeVariant,
+} from "@/components/wensity/badge";
 import { cn } from "@/lib/utils";
 
-/** Project badge built on affectUI's Badge, keeping the app's variant names. */
+/**
+ * Project Badge built on Wensity UI's Badge.
+ * Keeps Anon Life's `variant` names while also supporting Wensity's status/count options.
+ */
 export type BadgeVariant = "default" | "section" | "muted" | "outline" | "gold";
 
-const VARIANT_MAP: Record<
-  BadgeVariant,
-  { tone: BadgeTone; className?: string }
-> = {
-  default: { tone: "neutral" },
-  section: { tone: "neutral", className: "ui-bdg--section" },
-  muted: { tone: "neutral" },
-  outline: { tone: "neutral", className: "ui-bdg--outline" },
-  gold: { tone: "warning" },
+const VARIANT_MAP: Record<BadgeVariant, { variant: WensityBadgeVariant; className?: string }> = {
+  default: { variant: "neutral" },
+  section: { variant: "neutral", className: "wensity-badge--section" },
+  muted: { variant: "neutral", className: "text-[var(--muted)]" },
+  outline: { variant: "outline" },
+  gold: { variant: "warning" },
 };
 
-export interface BadgeProps extends Omit<AffectBadgeProps, "tone"> {
+export interface BadgeProps extends Omit<WensityBadgeProps, "variant"> {
   variant?: BadgeVariant;
+  tone?: WensityBadgeVariant;
 }
 
-export function Badge({ variant = "default", className, ...props }: BadgeProps) {
+export function Badge({
+  variant = "default",
+  tone,
+  size = "sm",
+  className,
+  ...props
+}: BadgeProps) {
   const mapped = VARIANT_MAP[variant] ?? VARIANT_MAP.default;
-  return <AffectBadge tone={mapped.tone} className={cn(mapped.className, className)} {...props} />;
+  return (
+    <WensityBadge
+      variant={tone ?? mapped.variant}
+      size={size}
+      className={cn(mapped.className, className)}
+      {...props}
+    />
+  );
 }

@@ -1,12 +1,16 @@
 import { desc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { fail, handleRouteError, ok, readJson } from "@/lib/api";
+import { rejectRevokedSession } from "@/lib/session";
 import { publicSettings, SECRET_SETTING_KEYS, SETTING_DEFAULTS, setSettings } from "@/lib/settings";
 import { PROVIDERS, providerStatuses } from "@/providers";
 import type { ProviderId } from "@/db/schema";
 import { MEDIA_TYPES } from "@/lib/media";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const revoked = await rejectRevokedSession(request);
+  if (revoked) return revoked;
+
   try {
     const db = await getDb();
     const values = await publicSettings();
@@ -65,6 +69,9 @@ export async function GET() {
 }
 
 export async function PATCH(request: Request) {
+  const revoked = await rejectRevokedSession(request);
+  if (revoked) return revoked;
+
   try {
     const body = await readJson<Record<string, unknown>>(request);
     if (!body || typeof body !== "object") return fail("VALIDATION_ERROR", "参数不合法", 422);

@@ -50,7 +50,10 @@ export function isJobRunning(runId: string) {
 async function ensureSteamItem(
   appid: number,
   title: string,
-): Promise<{ itemId: string; entryId: string | null }> {
+): Promise<{
+  itemId: string;
+  entry: { id: string; platform: string | null; totalTimeMin: number | null } | null;
+}> {
   const db = await getDb();
   const existing = await db
     .select({ itemId: schema.externalIds.itemId })
@@ -59,38 +62,51 @@ async function ensureSteamItem(
     .limit(1);
   if (existing[0]) {
     const entry = await db
-      .select({ id: schema.entries.id })
+      .select({
+        id: schema.entries.id,
+        platform: schema.entries.platform,
+        totalTimeMin: schema.entries.totalTimeMin,
+      })
       .from(schema.entries)
       .where(eq(schema.entries.itemId, existing[0].itemId))
       .limit(1);
-    return { itemId: existing[0].itemId, entryId: entry[0]?.id ?? null };
+    return { itemId: existing[0].itemId, entry: entry[0] ?? null };
   }
 
-  const inserted = await db
-    .insert(schema.items)
-    .values({
-      type: "game",
-      title,
-      coverUrl: steamCover(appid),
-      metadata: { steamAppid: appid },
-      metadataUpdatedAt: new Date(),
-    })
-    .returning({ id: schema.items.id });
+  const itemId = await db.transaction(async (tx) => {
+    const inserted = await tx
+      .insert(schema.items)
+      .values({
+        type: "game",
+        title,
+        coverUrl: steamCover(appid),
+        metadata: { steamAppid: appid },
+        metadataUpdatedAt: new Date(),
+      })
+      .returning({ id: schema.items.id });
 
-  const itemId = inserted[0].id;
-  await db.insert(schema.gameDetails).values({ itemId, platforms: ["Steam"], steamAppid: appid });
-  await db
-    .insert(schema.externalIds)
-    .values({ itemId, provider: "steam", externalId: String(appid), url: `https://store.steampowered.com/app/${appid}` })
-    .onConflictDoNothing();
+    const createdItemId = inserted[0].id;
+    await tx.insert(schema.gameDetails).values({ itemId: createdItemId, platforms: ["Steam"], steamAppid: appid });
+    await tx
+      .insert(schema.externalIds)
+      .values({
+        itemId: createdItemId,
+        provider: "steam",
+        externalId: String(appid),
+        url: `https://store.steampowered.com/app/${appid}`,
+      })
+      .onConflictDoNothing();
+    return createdItemId;
+  });
 
-  return { itemId, entryId: null };
+  return { itemId, entry: null };
 }
 
 export interface SteamImportOptions {
   skipNoPlaytime?: boolean;
   staleDays?: number;
   maxAchievementChecks?: number;
+  preserveManualFields?: boolean;
 }
 
 export async function runSteamImport(runId: string, options: SteamImportOptions = {}): Promise<void> {
@@ -118,23 +134,26 @@ export async function runSteamImport(runId: string, options: SteamImportOptions 
     const game = games[index];
     try {
       if (options.skipNoPlaytime && game.playtime_forever === 0) continue;
-      const { itemId, entryId } = await ensureSteamItem(game.appid, game.name);
+      const { itemId, entry } = await ensureSteamItem(game.appid, game.name);
 
       let achievements: { total: number; unlocked: number } | null = null;
-      if (entryId && game.playtime_forever > 0 && achievementChecks < maxAchievementChecks) {
+      if (entry && game.playtime_forever > 0 && achievementChecks < maxAchievementChecks) {
         achievementChecks += 1;
         achievements = await fetchAchievements(steamId, creds.steamApiKey, game.appid);
       }
 
-      if (entryId) {
+      if (entry) {
+        const nextTotalMin = options.preserveManualFields
+          ? Math.max(entry.totalTimeMin ?? 0, game.playtime_forever)
+          : game.playtime_forever;
         await db
           .update(schema.entries)
           .set({
-            totalTimeMin: game.playtime_forever,
-            platform: "Steam",
+            totalTimeMin: nextTotalMin,
+            ...(entry.platform ? {} : { platform: "Steam" }),
             updatedAt: new Date(),
           })
-          .where(eq(schema.entries.id, entryId));
+          .where(eq(schema.entries.id, entry.id));
         if (achievements) {
           await db
             .update(schema.gameDetails)
@@ -191,9 +210,13 @@ export async function runSteamImport(runId: string, options: SteamImportOptions 
   });
 }
 
-/** Daily sync: only refresh playtime / achievements, never touches status or rating. */
+/** Daily sync: only refresh playtime / achievements, never touches status, rating, or manual platform/longer hours. */
 export async function runSteamSync(runId: string): Promise<void> {
-  await runSteamImport(runId, { skipNoPlaytime: false, maxAchievementChecks: 25 });
+  await runSteamImport(runId, {
+    skipNoPlaytime: false,
+    maxAchievementChecks: 25,
+    preserveManualFields: true,
+  });
 }
 
 /* ----------------------------------------------------------- bangumi import */
@@ -297,41 +320,43 @@ export async function runBangumiImport(runId: string, username: string): Promise
 
         const releaseDate = toISODate(subject?.date) ?? null;
         const year = yearOfDate(subject?.date) ?? null;
-        const inserted = await db
-          .insert(schema.items)
-          .values({
-            type,
-            title: subject?.name_cn || subject?.name || `Bangumi #${row.subject_id}`,
-            originalTitle: subject?.name_cn ? subject?.name : undefined,
-            coverUrl: subject?.images?.large || subject?.images?.common,
-            releaseDate,
-            year,
-            externalRating: row.rate ? { bangumi: row.rate } : null,
-            metadata: { bgmUrl: `https://bgm.tv/subject/${row.subject_id}`, platform: subject?.platform },
-            metadataUpdatedAt: new Date(),
-          })
-          .returning({ id: schema.items.id });
+        await db.transaction(async (tx) => {
+          const inserted = await tx
+            .insert(schema.items)
+            .values({
+              type,
+              title: subject?.name_cn || subject?.name || `Bangumi #${row.subject_id}`,
+              originalTitle: subject?.name_cn ? subject?.name : undefined,
+              coverUrl: subject?.images?.large || subject?.images?.common,
+              releaseDate,
+              year,
+              externalRating: row.rate ? { bangumi: row.rate } : null,
+              metadata: { bgmUrl: `https://bgm.tv/subject/${row.subject_id}`, platform: subject?.platform },
+              metadataUpdatedAt: new Date(),
+            })
+            .returning({ id: schema.items.id });
 
-        const itemId = inserted[0].id;
-        await db.insert(schema.videoDetails).values({
-          itemId,
-          episodesCount: subject?.eps ?? null,
-          seasonsCount: 1,
-          seasonYear: year,
-          season: releaseDate?.slice(0, 7) ?? null,
-        });
-        await db
-          .insert(schema.externalIds)
-          .values({ itemId, provider: "bangumi", externalId: String(row.subject_id) })
-          .onConflictDoNothing();
-        await db.insert(schema.entries).values({
-          itemId,
-          status: BGM_STATUS[row.type] ?? "planned",
-          progress: row.ep_status ?? null,
-          progressTotal: subject?.eps ?? null,
-          rating: row.rate ? String(row.rate) : null,
-          source: "bangumi_import",
-          finishedAt: row.type === 2 ? (toISODate(row.updated_at) ?? null) : null,
+          const itemId = inserted[0].id;
+          await tx.insert(schema.videoDetails).values({
+            itemId,
+            episodesCount: subject?.eps ?? null,
+            seasonsCount: 1,
+            seasonYear: year,
+            season: releaseDate?.slice(0, 7) ?? null,
+          });
+          await tx
+            .insert(schema.externalIds)
+            .values({ itemId, provider: "bangumi", externalId: String(row.subject_id) })
+            .onConflictDoNothing();
+          await tx.insert(schema.entries).values({
+            itemId,
+            status: BGM_STATUS[row.type] ?? "planned",
+            progress: row.ep_status ?? null,
+            progressTotal: subject?.eps ?? null,
+            rating: row.rate ? String(row.rate) : null,
+            source: "bangumi_import",
+            finishedAt: row.type === 2 ? (toISODate(row.updated_at) ?? null) : null,
+          });
         });
         created += 1;
       } catch (error) {

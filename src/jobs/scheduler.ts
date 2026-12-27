@@ -32,7 +32,7 @@ async function lastFinishedRun(kinds: string[]): Promise<Date | null> {
   return rows[0]?.finishedAt ?? null;
 }
 
-async function hasActiveRun(kinds: string[]): Promise<boolean> {
+export async function hasActiveRun(kinds: string[]): Promise<boolean> {
   const db = await getDb();
   const cutoff = new Date(Date.now() - 4 * HOUR);
   const rows = await db

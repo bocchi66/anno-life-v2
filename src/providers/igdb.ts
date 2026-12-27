@@ -36,14 +36,17 @@ interface TwitchToken {
 }
 
 const globalForIgdb = globalThis as unknown as {
-  __igdbToken?: { token: string; expires: number };
+  __igdbToken?: { token: string; expires: number; credKey?: string };
 };
 
 async function igdbToken(): Promise<string | null> {
   const creds = await getProviderCredentials();
   if (!creds.igdbClientId || !creds.igdbClientSecret) return null;
+  const credKey = `${creds.igdbClientId}:${creds.igdbClientSecret}`;
   const cached = globalForIgdb.__igdbToken;
-  if (cached && cached.expires > Date.now() + 60_000) return cached.token;
+  if (cached && cached.credKey === credKey && cached.expires > Date.now() + 60_000) {
+    return cached.token;
+  }
 
   const params = new URLSearchParams({
     client_id: creds.igdbClientId,
@@ -57,6 +60,7 @@ async function igdbToken(): Promise<string | null> {
   globalForIgdb.__igdbToken = {
     token: data.access_token,
     expires: Date.now() + (data.expires_in - 120) * 1000,
+    credKey,
   };
   return data.access_token;
 }

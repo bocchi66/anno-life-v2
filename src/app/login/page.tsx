@@ -7,10 +7,10 @@ export const metadata: Metadata = { title: "登录" };
 export const dynamic = "force-dynamic";
 
 const STRIPES = [
-  { label: "GAME", color: "#7ba7ff", href: "/games" },
-  { label: "FILM", color: "#ff8a72", href: "/movies" },
-  { label: "ANIME", color: "#f78ac6", href: "/anime" },
-  { label: "BOOK", color: "#86d99a", href: "/books" },
+  { label: "TASKS", color: "#007aff", href: "/tasks" },
+  { label: "MEMOS", color: "#ff9500", href: "/memos" },
+  { label: "ARCHIVE", color: "#ff2d55", href: "/archive" },
+  { label: "STATS", color: "#34c759", href: "/archive/stats" },
 ];
 
 export default async function LoginPage({
@@ -34,7 +34,7 @@ export default async function LoginPage({
             <span className="logo-mark h-24 w-[17.1rem] sm:h-32 sm:w-[22.8rem]" aria-hidden="true" />
           </h1>
           <p className="mt-8 max-w-md text-[15px] leading-relaxed text-muted">
-            游戏、影视、动漫与书籍，收进同一座只属于你的图书馆。
+            日历待办、Memos 笔记与游戏影视书漫档案，收进同一个自托管个人工作台。
           </p>
 
           <div className="mt-10 max-w-sm">

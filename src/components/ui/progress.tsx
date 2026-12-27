@@ -1,32 +1,41 @@
-import { cn } from "@/lib/utils";
+"use client";
+
+import * as React from "react";
+import {
+  CircularProgress,
+  Progress as WensityProgress,
+  type ProgressProps as WensityProgressProps,
+} from "@/components/wensity/progress";
 import { clamp } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+
+export { CircularProgress };
+
+export interface ProgressProps extends Omit<WensityProgressProps, "value" | "max"> {
+  value?: number | null;
+  max?: number | null;
+}
 
 export function Progress({
   value,
   max = 100,
   className,
   barClassName,
-}: {
-  value?: number | null;
-  max?: number | null;
-  className?: string;
-  barClassName?: string;
-}) {
+  size = "sm",
+  tone = "success",
+  ...props
+}: ProgressProps) {
   const total = max && max > 0 ? max : 100;
-  const pct = clamp(((value ?? 0) / total) * 100, 0, 100);
   return (
-    <div
-      className={cn("h-1.5 w-full overflow-hidden rounded-full bg-surface-3", className)}
-      role="progressbar"
-      aria-valuenow={value ?? 0}
-      aria-valuemin={0}
-      aria-valuemax={total}
-    >
-      <div
-        className={cn("h-full rounded-full bg-emerald-500 transition-[width] duration-500", barClassName)}
-        style={{ width: `${pct}%` }}
-      />
-    </div>
+    <WensityProgress
+      value={value ?? 0}
+      max={total}
+      size={size}
+      tone={tone}
+      className={className}
+      barClassName={cn(barClassName)}
+      {...props}
+    />
   );
 }
 

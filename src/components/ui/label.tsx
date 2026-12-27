@@ -1,15 +1,16 @@
 "use client";
 
 import * as React from "react";
-import { Label as RadixLabel } from "radix-ui";
 import { cn } from "@/lib/utils";
 
 export function Label({
   className,
   ...props
-}: React.ComponentPropsWithoutRef<typeof RadixLabel.Root>) {
+}: React.LabelHTMLAttributes<HTMLLabelElement>) {
   return (
-    <RadixLabel.Root
+    <label
+      data-wensity-primitive=""
+      data-slot="label"
       className={cn("text-xs font-medium tracking-wide text-muted uppercase", className)}
       {...props}
     />

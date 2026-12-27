@@ -1,13 +1,42 @@
 "use client";
 
 import * as React from "react";
-import { Dialog as RadixDialog } from "radix-ui";
-import { X } from "lucide-react";
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent as WensityDialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogOverlay,
+  DialogPortal,
+  DialogScrollBody,
+  DialogTitle,
+  DialogTrigger,
+  type DialogContentProps as WensityDialogContentProps,
+} from "@/components/wensity/dialog";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-export const Dialog = RadixDialog.Root;
-export const DialogTrigger = RadixDialog.Trigger;
-export const DialogClose = RadixDialog.Close;
+export {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogOverlay,
+  DialogPortal,
+  DialogScrollBody,
+  DialogTitle,
+  DialogTrigger,
+};
+
+export interface DialogContentProps extends WensityDialogContentProps {
+  title?: string;
+  description?: string;
+}
 
 export function DialogContent({
   className,
@@ -15,39 +44,21 @@ export function DialogContent({
   title,
   description,
   ...props
-}: React.ComponentPropsWithoutRef<typeof RadixDialog.Content> & {
-  title?: string;
-  description?: string;
-}) {
+}: DialogContentProps) {
   return (
-    <RadixDialog.Portal>
-      <RadixDialog.Overlay className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[3px] data-[state=open]:animate-in data-[state=closed]:animate-out" />
-      <RadixDialog.Content
-        className={cn(
-          "fixed left-1/2 top-1/2 z-50 grid w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-5",
-          "rounded-2xl border border-line-strong bg-surface p-6 shadow-2xl shadow-black/40",
-          "max-h-[88vh] overflow-y-auto",
-          className,
-        )}
-        {...props}
-      >
-        <div className="flex items-start justify-between gap-6">
-          <div className="space-y-1">
-            {title ? <RadixDialog.Title className="display text-2xl">{title}</RadixDialog.Title> : null}
-            {description ? (
-              <RadixDialog.Description className="text-sm text-muted">
-                {description}
-              </RadixDialog.Description>
-            ) : null}
-          </div>
-          <RadixDialog.Close className="rounded-full p-1.5 text-muted transition-colors hover:bg-surface-2 hover:text-ink">
-            <X className="size-4" />
-            <span className="sr-only">关闭</span>
-          </RadixDialog.Close>
+    <WensityDialogContent
+      className={cn("max-h-[88vh] overflow-y-auto p-6", className)}
+      accessibilityTitle={title ?? "对话框"}
+      {...props}
+    >
+      {title || description ? (
+        <div className="mb-4 space-y-1 pr-8">
+          {title ? <DialogTitle className="display pr-0 text-2xl font-normal">{title}</DialogTitle> : null}
+          {description ? <DialogDescription>{description}</DialogDescription> : null}
         </div>
-        {children}
-      </RadixDialog.Content>
-    </RadixDialog.Portal>
+      ) : null}
+      <div className="space-y-4">{children}</div>
+    </WensityDialogContent>
   );
 }
 
@@ -69,23 +80,25 @@ export function ConfirmDialog({
   loading?: boolean;
 }) {
   return (
-    <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent title={title} description={description} className="max-w-sm">
-        <div className="flex justify-end gap-2">
-          <RadixDialog.Close asChild>
-            <button className="h-9 rounded-lg border border-line px-4 text-sm hover:bg-surface-2">
+        <div className="flex justify-end gap-2 pt-1">
+          <DialogClose asChild>
+            <Button type="button" variant="outline" size="sm">
               取消
-            </button>
-          </RadixDialog.Close>
-          <button
+            </Button>
+          </DialogClose>
+          <Button
+            type="button"
+            variant="danger"
+            size="sm"
             onClick={onConfirm}
-            disabled={loading}
-            className="h-9 rounded-lg bg-rose-500/90 px-4 text-sm font-medium text-white hover:bg-rose-500 disabled:opacity-50"
+            loading={loading}
           >
             {loading ? "处理中…" : confirmLabel}
-          </button>
+          </Button>
         </div>
       </DialogContent>
-    </RadixDialog.Root>
+    </Dialog>
   );
 }

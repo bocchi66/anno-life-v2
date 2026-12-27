@@ -55,97 +55,259 @@
 }
 
 :root {
-  --bg: #f7f5f0;
-  --bg-deep: #efece4;
+  /* Apple HIG Semantic Palette — Light */
+  --bg: #f5f5f7;
+  --bg-deep: #ececef;
   --surface: #ffffff;
-  --surface-2: #f2efe8;
-  --surface-3: #e9e5db;
-  --fg: #191713;
-  --fg-soft: #3d3933;
-  --muted: #7c766b;
-  --line: rgba(25, 23, 19, 0.1);
-  --line-strong: rgba(25, 23, 19, 0.18);
-  --accent: #8a6d3b;
-  --section: #6b7280;
-  --ring: rgba(25, 23, 19, 0.35);
-  --shadow-color: 25 23 19;
+  --surface-2: #f2f2f7;
+  --surface-3: #e5e5ea;
+  --fg: #1d1d1f;
+  --fg-soft: #424245;
+  --muted: #6e6e73;
+  --line: rgba(0, 0, 0, 0.08);
+  --line-strong: rgba(0, 0, 0, 0.16);
+  --accent: #007aff;
+  --section: #007aff;
+  --ring: rgba(0, 122, 255, 0.45);
+  --shadow-color: 0 0 0;
   --radius: 0.875rem;
+
+  /* Apple HIG Vibrancy Materials */
+  --material-bar: rgba(255, 255, 255, 0.78);
+  --material-popover: rgba(255, 255, 255, 0.9);
+
+  /* Apple HIG Semantic Signal Colors */
+  --apple-blue: #007aff;
+  --apple-green: #34c759;
+  --apple-orange: #ff9500;
+  --apple-red: #ff3b30;
+  --apple-purple: #af52de;
+  --apple-pink: #ff2d55;
+  --apple-teal: #30b0c7;
+
+  /* Typography */
   --font-display: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", "Book Antiqua",
     "Songti SC", "Noto Serif SC", "Source Han Serif SC", serif;
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", "Segoe UI Mono", Menlo, monospace;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Cascadia Mono", monospace;
 
-  /* affectUI theme bridge */
-  --aui-ink: var(--fg);
-  --aui-surface: var(--surface);
-  --aui-subtle: var(--surface-2);
-  --aui-border: var(--line-strong);
-  --aui-border-strong: var(--line-strong);
-  --aui-placeholder: color-mix(in srgb, var(--muted) 65%, transparent);
-  --aui-muted: var(--muted);
-  --aui-radius: 10px;
-  --aui-font: var(--font-sans);
-  --aui-focus: color-mix(in srgb, var(--accent) 70%, transparent);
-  --aui-danger: #c4320a;
-  --aui-danger-soft: color-mix(in srgb, #c4320a 12%, transparent);
-  --aui-success: #1e8a4f;
-  --aui-success-soft: color-mix(in srgb, #1e8a4f 12%, transparent);
-  --aui-info: #2456d6;
-  --aui-info-soft: color-mix(in srgb, #2456d6 12%, transparent);
-  --aui-warning: #b25e00;
-  --aui-warning-soft: color-mix(in srgb, #b25e00 12%, transparent);
+  /* Wensity UI Primitive Bridge (Light) */
+  --background: var(--bg);
+  --foreground: var(--fg);
+  --surface-muted: var(--surface-2);
+  --border: var(--line);
+  --border-strong: var(--line-strong);
+  --muted-foreground: var(--muted);
+
+  --primitive-surface-elevated: #ffffff;
+  --primitive-surface-overlay: rgba(255, 255, 255, 0.96);
+  --primitive-surface-hover: color-mix(in srgb, var(--foreground) 4%, transparent);
+  --primitive-surface-active: color-mix(in srgb, var(--foreground) 7%, transparent);
+  --primitive-surface-selected: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --primitive-border-subtle: color-mix(in srgb, var(--border) 60%, transparent);
+  --primitive-ring: var(--ring);
+  --primitive-text-secondary: var(--fg-soft);
+  --primitive-text-placeholder: color-mix(in srgb, var(--muted) 75%, transparent);
+  --primitive-text-inverse: #ffffff;
+  --primitive-text-hint: 0.75rem;
+  --primitive-radius: 0.75rem;
+  --primitive-font-sans: var(--font-sans);
+  --primitive-font-display: var(--font-sans);
+  --primitive-font-mono: var(--font-mono);
+
+  --primitive-control-solid: #1d1d1f;
+  --primitive-control-solid-hover: #323236;
+  --primitive-control-solid-active: #000000;
+  --primitive-control-solid-foreground: #ffffff;
+
+  --primitive-destructive: #ff3b30;
+  --primitive-destructive-hover: #e02e24;
+  --primitive-destructive-active: #c52219;
+  --primitive-destructive-foreground: #ffffff;
+  --primitive-destructive-surface: rgba(255, 59, 48, 0.1);
+  --primitive-destructive-border: rgba(255, 59, 48, 0.45);
+
+  --primitive-success: #248a3d;
+  --primitive-success-surface: rgba(52, 199, 89, 0.12);
+  --primitive-success-border: rgba(52, 199, 89, 0.45);
+
+  --primitive-warning: #b25000;
+  --primitive-warning-surface: rgba(255, 149, 0, 0.12);
+  --primitive-warning-border: rgba(255, 149, 0, 0.45);
+
+  --primitive-info: #0066cc;
+  --primitive-info-surface: rgba(0, 122, 255, 0.12);
+  --primitive-info-border: rgba(0, 122, 255, 0.45);
+
+  --primitive-chart-1: #007aff;
+  --primitive-chart-2: #34c759;
+  --primitive-chart-3: #ff9500;
+  --primitive-chart-4: #af52de;
+  --primitive-chart-5: #ff2d55;
+  --primitive-chart-6: #30b0c7;
+
+  --primitive-radius-control: var(--primitive-radius);
+  --primitive-radius-control-sm: min(calc(var(--primitive-radius) * 0.8), 10px);
+  --primitive-radius-surface: calc(var(--primitive-radius) * 1.35);
+  --primitive-radius-popup: var(--primitive-radius);
+  --primitive-radius-item: calc(var(--primitive-radius) * 0.72);
+  --primitive-control-height-sm: 2rem;
+  --primitive-control-height-md: 2.25rem;
+  --primitive-control-height-lg: 2.5rem;
+
+  --primitive-shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 12px -2px rgba(0, 0, 0, 0.05);
+  --primitive-shadow-overlay: 0 2px 6px -1px rgba(0, 0, 0, 0.06), 0 10px 24px -4px rgba(0, 0, 0, 0.1), 0 20px 40px -12px rgba(0, 0, 0, 0.14);
+  --primitive-shadow-modal: 0 4px 10px -2px rgba(0, 0, 0, 0.08), 0 18px 36px -8px rgba(0, 0, 0, 0.14), 0 32px 64px -16px rgba(0, 0, 0, 0.22);
+  --primitive-edge: rgba(0, 0, 0, 0.09);
+  --primitive-catchlight: rgba(0, 0, 0, 0.06);
+  --primitive-groove-shadow: rgba(0, 0, 0, 0.08);
+  --primitive-groove-highlight: rgba(255, 255, 255, 0.85);
+  --primitive-shadow-drop: 0 1px 1px -0.5px rgba(0, 0, 0, 0.08), 0 2px 4px -1px rgba(0, 0, 0, 0.05);
+  --primitive-shadow-recess: inset 0 1.5px 2.5px -1px rgba(0, 0, 0, 0.1);
+  --primitive-control-face: var(--primitive-surface-elevated);
+  --primitive-field-face: var(--primitive-surface-elevated);
+  --primitive-well: rgba(0, 0, 0, 0.05);
+  --primitive-shadow-well: inset 0 1px 2px 0 rgba(0, 0, 0, 0.06);
+  --primitive-tint-hover: rgba(0, 0, 0, 0.04);
+  --primitive-tint-press: rgba(0, 0, 0, 0.065);
+  --primitive-footer: color-mix(in srgb, var(--primitive-surface-elevated) 96%, black);
+  --primitive-overlay-face: var(--primitive-surface-overlay);
+  --primitive-frame-face: color-mix(in srgb, var(--primitive-surface-elevated) 97%, black);
+
+  --primitive-z-overlay: 100;
+  --primitive-z-popover: 130;
+  --primitive-z-toast: 140;
+  --primitive-backdrop: rgba(0, 0, 0, 0.45);
+  --primitive-motion-fast: 80ms;
+  --primitive-motion-fast-exit: 60ms;
+  --primitive-motion-moderate: 160ms;
+  --primitive-motion-moderate-exit: 120ms;
+  --primitive-motion-slow: 240ms;
+  --primitive-motion-slow-exit: 160ms;
+  --primitive-ease: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .dark {
-  --bg: #0a0a0b;
-  --bg-deep: #060607;
-  --surface: #121214;
-  --surface-2: #17171a;
-  --surface-3: #1e1e22;
-  --fg: #f3f0e9;
-  --fg-soft: #d6d2c8;
-  --muted: #8d8a82;
-  --line: rgba(255, 255, 255, 0.08);
-  --line-strong: rgba(255, 255, 255, 0.16);
-  --accent: #d9b978;
-  --section: #9ca3af;
-  --ring: rgba(243, 240, 233, 0.4);
+  /* Apple HIG Semantic Palette — Dark */
+  --bg: #000000;
+  --bg-deep: #0b0b0d;
+  --surface: #1c1c1e;
+  --surface-2: #2c2c2e;
+  --surface-3: #3a3a3c;
+  --fg: #f5f5f7;
+  --fg-soft: #d1d1d6;
+  --muted: #98989d;
+  --line: rgba(255, 255, 255, 0.1);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --accent: #0a84ff;
+  --section: #0a84ff;
+  --ring: rgba(10, 132, 255, 0.55);
   --shadow-color: 0 0 0;
-  --aui-danger: #ff8a7a;
-  --aui-danger-soft: color-mix(in srgb, #ff6b5f 16%, transparent);
-  --aui-success: #5fc88a;
-  --aui-success-soft: color-mix(in srgb, #5fc88a 14%, transparent);
-  --aui-info: #8ab4ff;
-  --aui-info-soft: color-mix(in srgb, #8ab4ff 14%, transparent);
-  --aui-warning: #ffb35c;
-  --aui-warning-soft: color-mix(in srgb, #ffb35c 14%, transparent);
+
+  --material-bar: rgba(28, 28, 30, 0.78);
+  --material-popover: rgba(44, 44, 46, 0.9);
+
+  --apple-blue: #0a84ff;
+  --apple-green: #30d158;
+  --apple-orange: #ff9f0a;
+  --apple-red: #ff453a;
+  --apple-purple: #bf5af2;
+  --apple-pink: #ff375f;
+  --apple-teal: #40c8e0;
+
+  /* Wensity UI Primitive Bridge (Dark) */
+  --primitive-surface-elevated: #1c1c1e;
+  --primitive-surface-overlay: #242426;
+  --primitive-surface-hover: rgba(255, 255, 255, 0.06);
+  --primitive-surface-active: rgba(255, 255, 255, 0.1);
+  --primitive-surface-selected: rgba(255, 255, 255, 0.09);
+  --primitive-text-inverse: #1d1d1f;
+
+  --primitive-control-solid: #f5f5f7;
+  --primitive-control-solid-hover: #ffffff;
+  --primitive-control-solid-active: #e5e5ea;
+  --primitive-control-solid-foreground: #1d1d1f;
+
+  --primitive-destructive: #ff453a;
+  --primitive-destructive-hover: #ff6961;
+  --primitive-destructive-active: #d9382e;
+  --primitive-destructive-foreground: #ffffff;
+  --primitive-destructive-surface: rgba(255, 69, 58, 0.14);
+  --primitive-destructive-border: rgba(255, 69, 58, 0.5);
+
+  --primitive-success: #30d158;
+  --primitive-success-surface: rgba(48, 209, 88, 0.14);
+  --primitive-success-border: rgba(48, 209, 88, 0.48);
+
+  --primitive-warning: #ff9f0a;
+  --primitive-warning-surface: rgba(255, 159, 10, 0.14);
+  --primitive-warning-border: rgba(255, 159, 10, 0.48);
+
+  --primitive-info: #0a84ff;
+  --primitive-info-surface: rgba(10, 132, 255, 0.14);
+  --primitive-info-border: rgba(10, 132, 255, 0.48);
+
+  --primitive-chart-1: #0a84ff;
+  --primitive-chart-2: #30d158;
+  --primitive-chart-3: #ff9f0a;
+  --primitive-chart-4: #bf5af2;
+  --primitive-chart-5: #ff375f;
+  --primitive-chart-6: #40c8e0;
+
+  --primitive-shadow-raised: inset 0 1px 0 0 rgba(255, 255, 255, 0.05), 0 1px 2px -1px rgba(0, 0, 0, 0.6), 0 2px 6px -2px rgba(0, 0, 0, 0.5);
+  --primitive-shadow-overlay: inset 0 1px 0 0 rgba(255, 255, 255, 0.06), 0 2px 4px -1px rgba(0, 0, 0, 0.45), 0 10px 24px -4px rgba(0, 0, 0, 0.55), 0 20px 40px -12px rgba(0, 0, 0, 0.72);
+  --primitive-shadow-modal: inset 0 1px 0 0 rgba(255, 255, 255, 0.06), 0 4px 8px -2px rgba(0, 0, 0, 0.45), 0 16px 32px -8px rgba(0, 0, 0, 0.6), 0 32px 64px -16px rgba(0, 0, 0, 0.78);
+  --primitive-edge: rgba(255, 255, 255, 0.1);
+  --primitive-catchlight: rgba(255, 255, 255, 0.16);
+  --primitive-groove-shadow: rgba(0, 0, 0, 0.55);
+  --primitive-groove-highlight: rgba(255, 255, 255, 0.06);
+  --primitive-shadow-drop: 0 1px 1px -0.5px rgba(0, 0, 0, 0.6), 0 2px 4px -1px rgba(0, 0, 0, 0.4);
+  --primitive-shadow-recess: inset 0 2px 3px -1px rgba(0, 0, 0, 0.5);
+  --primitive-control-face: var(--primitive-frame-face);
+  --primitive-field-face: var(--primitive-frame-face);
+  --primitive-well: rgba(0, 0, 0, 0.4);
+  --primitive-shadow-well: inset 0 1px 2px 0 rgba(0, 0, 0, 0.45);
+  --primitive-tint-hover: rgba(255, 255, 255, 0.06);
+  --primitive-tint-press: rgba(0, 0, 0, 0.22);
+  --primitive-footer: color-mix(in srgb, var(--primitive-surface-elevated) 96%, white);
+  --primitive-overlay-face: color-mix(in srgb, var(--primitive-surface-overlay) 96%, white);
+  --primitive-frame-face: color-mix(in srgb, var(--primitive-surface-elevated) 96%, white);
+  --primitive-backdrop: rgba(0, 0, 0, 0.62);
 }
 
-[data-section="games"] {
-  --section: #3b6fd4;
+[data-section="games"],
+[data-section="tasks"] {
+  --section: #007aff;
 }
 [data-section="movies"] {
-  --section: #d94f3d;
+  --section: #ff3b30;
 }
 [data-section="anime"] {
-  --section: #c2438f;
+  --section: #ff2d55;
 }
 [data-section="books"] {
-  --section: #2f9e57;
+  --section: #34c759;
+}
+[data-section="memos"] {
+  --section: #ff9500;
 }
 
-.dark [data-section="games"] {
-  --section: #7ba7ff;
+.dark [data-section="games"],
+.dark [data-section="tasks"] {
+  --section: #0a84ff;
 }
 .dark [data-section="movies"] {
-  --section: #ff8a72;
+  --section: #ff453a;
 }
 .dark [data-section="anime"] {
-  --section: #f78ac6;
+  --section: #ff375f;
 }
 .dark [data-section="books"] {
-  --section: #86d99a;
+  --section: #30d158;
+}
+.dark [data-section="memos"] {
+  --section: #ff9f0a;
 }
 
 [data-section="stats"] {
@@ -165,6 +327,11 @@
   --color-line-strong: var(--line-strong);
   --color-accent: var(--accent);
   --color-section: var(--section);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-muted-foreground: var(--muted-foreground);
   --font-display: var(--font-display);
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
@@ -188,13 +355,13 @@
     color: var(--fg);
     font-family: var(--font-sans);
     font-feature-settings: "cv11", "ss01";
-    font-size: 16px;
+    font-size: 15px;
     line-height: 1.6;
     min-height: 100vh;
   }
 
   ::selection {
-    background: color-mix(in srgb, var(--section) 35%, transparent);
+    background: color-mix(in srgb, var(--section) 28%, transparent);
     color: var(--fg);
   }
 
@@ -221,6 +388,10 @@
     outline-offset: 2px;
   }
 
+  :where([data-wensity-primitive]) {
+    font-family: var(--primitive-font-sans);
+  }
+
   ::-webkit-scrollbar {
     width: 10px;
     height: 10px;
@@ -242,13 +413,13 @@
   .display {
     font-family: var(--font-display);
     font-weight: 400;
-    letter-spacing: -0.015em;
+    letter-spacing: -0.02em;
   }
 
   .eyebrow {
     font-family: var(--font-mono);
     font-size: 12px;
-    letter-spacing: 0.16em;
+    letter-spacing: 0.14em;
     text-transform: uppercase;
     color: var(--muted);
   }
@@ -257,6 +428,19 @@
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--radius);
+    box-shadow: var(--primitive-shadow-raised);
+  }
+
+  .material-bar {
+    background: var(--material-bar);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
+  }
+
+  .material-popover {
+    background: var(--material-popover);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
   }
 
   .hairline {
@@ -265,9 +449,7 @@
     width: 100%;
   }
 
-  /* Monochrome brand mark: the supplied SVG has white lettering and a black
-     glasses glyph, so a plain <img> would lose one half in either theme.
-     Masking paints every opaque shape with the current foreground colour. */
+  /* Monochrome brand mark */
   .logo-mark {
     display: block;
     height: 3.25rem;
@@ -289,7 +471,7 @@
     inset: 0;
     z-index: 60;
     pointer-events: none;
-    opacity: 0.035;
+    opacity: 0.02;
     background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   }
 
@@ -309,7 +491,7 @@
   }
 
   .fade-up {
-    animation: fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: fade-up 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
   .cover-sheen {
@@ -322,7 +504,7 @@
     inset: 0;
     background: linear-gradient(140deg, rgba(255, 255, 255, 0.16), transparent 42%);
     opacity: 0;
-    transition: opacity 0.4s ease;
+    transition: opacity 0.35s ease;
     pointer-events: none;
   }
   .group:hover .cover-sheen::after {
@@ -330,8 +512,8 @@
   }
 
   .markdown {
-    font-size: 16px;
-    line-height: 1.85;
+    font-size: 15px;
+    line-height: 1.8;
     color: var(--fg-soft);
   }
   .markdown p {
@@ -376,12 +558,12 @@
     font-size: 0.88em;
     background: var(--surface-2);
     padding: 0.15em 0.4em;
-    border-radius: 4px;
+    border-radius: 5px;
   }
   .markdown pre {
     background: var(--surface-2);
     padding: 1em;
-    border-radius: 8px;
+    border-radius: 10px;
     overflow-x: auto;
     margin-block: 1em;
   }
@@ -393,6 +575,265 @@
   .markdown hr {
     border-color: var(--line);
     margin-block: 1.5em;
+  }
+
+  /* Wensity UI Surface Roles */
+  [data-surface] {
+    --surface-tint: transparent;
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--surface-rim);
+    border-top-color: var(--surface-rim-top);
+    background-color: var(--surface-face);
+    background-image: linear-gradient(var(--surface-tint), var(--surface-tint));
+    --tw-shadow: var(--surface-depth);
+    box-shadow: var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
+      var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+  }
+  [data-surface="control"] {
+    --surface-face: var(--primitive-control-face);
+    --surface-rim: var(--primitive-edge);
+    --surface-rim-top: var(--primitive-catchlight);
+    --surface-depth: var(--primitive-shadow-drop);
+  }
+  [data-surface="field"] {
+    --surface-face: var(--primitive-field-face);
+    --surface-rim: var(--primitive-edge);
+    --surface-rim-top: var(--primitive-catchlight);
+    --surface-depth: var(--primitive-shadow-drop);
+  }
+  [data-surface="fill"] {
+    --surface-face: var(--primitive-control-solid);
+    --surface-rim: color-mix(in srgb, var(--surface-face) 88%, black);
+    --surface-rim-top: color-mix(in srgb, var(--surface-face) 80%, white);
+    --surface-depth: var(--primitive-shadow-drop);
+  }
+  [data-surface="flat"],
+  [data-surface="toggle"],
+  [data-surface="toggle-fill"] {
+    --surface-face: transparent;
+    --surface-rim: transparent;
+    --surface-rim-top: transparent;
+    --surface-depth: 0 0 #0000;
+  }
+  [data-surface="toggle"]:is([data-pressed]:not([data-pressed="false"]), [aria-pressed="true"]) {
+    --surface-face: var(--primitive-control-face);
+    --surface-rim: var(--primitive-edge);
+    --surface-rim-top: var(--primitive-catchlight);
+    --surface-depth: var(--primitive-shadow-drop);
+  }
+  [data-surface="toggle-fill"]:is([data-pressed]:not([data-pressed="false"]), [aria-pressed="true"]) {
+    --surface-face: var(--primitive-control-solid);
+    --surface-rim: color-mix(in srgb, var(--surface-face) 88%, black);
+    --surface-rim-top: color-mix(in srgb, var(--surface-face) 80%, white);
+    --surface-depth: var(--primitive-shadow-drop);
+  }
+  [data-surface="well"] {
+    --surface-face: var(--primitive-well);
+    --surface-rim: transparent;
+    --surface-rim-top: transparent;
+    --surface-depth: var(--primitive-shadow-well);
+  }
+  [data-surface="frame"] {
+    --surface-face: var(--primitive-frame-face);
+    --surface-rim: var(--primitive-edge);
+    --surface-rim-top: var(--primitive-catchlight);
+    --surface-depth: 0 0 #0000;
+  }
+  [data-surface="panel"] {
+    --surface-face: var(--primitive-surface-elevated);
+    --surface-rim: var(--primitive-edge);
+    --surface-rim-top: var(--primitive-edge);
+    --surface-depth: var(--primitive-shadow-raised);
+  }
+  [data-surface="overlay"] {
+    --surface-face: var(--primitive-overlay-face);
+    --surface-rim: var(--primitive-edge);
+    --surface-rim-top: var(--primitive-edge);
+    --surface-depth: var(--primitive-shadow-overlay);
+  }
+  [data-surface="modal"] {
+    --surface-face: var(--primitive-surface-elevated);
+    --surface-rim: var(--primitive-edge);
+    --surface-rim-top: var(--primitive-edge);
+    --surface-depth: var(--primitive-shadow-modal);
+  }
+  [data-surface="footer"] {
+    --surface-face: var(--primitive-footer);
+    --surface-rim: transparent;
+    --surface-rim-top: transparent;
+    --surface-depth: 0 0 #0000;
+    border-width: 0;
+    background-image: linear-gradient(
+      to bottom,
+      var(--primitive-groove-shadow) 0 1px,
+      var(--primitive-groove-highlight) 1px 2px
+    );
+    background-size: 100% 2px;
+    background-repeat: no-repeat;
+    background-position: top;
+  }
+
+  @media (hover: hover) {
+    [data-surface]:where(
+        button,
+        a[href],
+        summary,
+        label,
+        [role="button"],
+        [role="tab"],
+        [role="combobox"],
+        [role="option"],
+        [role="menuitem"]
+      ):where(:not(:disabled, [data-disabled], [aria-disabled="true"])):hover {
+      --surface-tint: var(--primitive-tint-hover);
+    }
+    :is([data-surface="control"], [data-surface="field"]):is(
+        [data-pressed]:not([data-pressed="false"]),
+        [aria-pressed="true"]
+      ):where(:not(:disabled, [data-disabled], [aria-disabled="true"])):hover {
+      --surface-tint: var(--primitive-tint-hover);
+    }
+  }
+
+  :is([data-surface="control"], [data-surface="field"]):is(
+      [data-pressed]:not([data-pressed="false"]),
+      [aria-pressed="true"]
+    ) {
+    --surface-tint: var(--primitive-tint-press);
+    --surface-rim-top: var(--surface-rim);
+    --surface-depth: var(--primitive-shadow-recess);
+  }
+  :is(
+      [data-surface="control"],
+      [data-surface="field"],
+      [data-surface="fill"],
+      [data-surface="toggle"],
+      [data-surface="toggle-fill"]
+    ):is([aria-expanded="true"], [data-popup-open]):not(input, textarea) {
+    --surface-tint: var(--primitive-tint-press);
+    --surface-rim-top: var(--surface-rim);
+    --surface-depth: var(--primitive-shadow-recess);
+  }
+  :is(
+      [data-surface="control"],
+      [data-surface="field"],
+      [data-surface="fill"],
+      [data-surface="toggle"],
+      [data-surface="toggle-fill"]
+    ):where(button, a[href], summary, [role="button"], [role="tab"]):where(
+      :not(:disabled, [data-disabled], [aria-disabled="true"])
+    ):active {
+    --surface-tint: var(--primitive-tint-press);
+    --surface-rim-top: var(--surface-rim);
+    --surface-depth: var(--primitive-shadow-recess);
+  }
+  [data-surface="flat"]:where(button, a[href], summary, [role="button"], [role="tab"]):where(
+      :not(:disabled, [data-disabled], [aria-disabled="true"])
+    ):active {
+    --surface-tint: var(--primitive-tint-press);
+  }
+  [data-surface]:is([aria-invalid="true"], :has(> :is(input, textarea)[aria-invalid="true"])) {
+    --surface-rim: var(--primitive-destructive-border);
+    --surface-rim-top: var(--primitive-destructive-border);
+  }
+  [data-surface][data-surface]:is(:disabled, [data-disabled], [aria-disabled="true"]) {
+    --surface-tint: transparent;
+    --surface-rim-top: var(--surface-rim);
+    --surface-depth: 0 0 #0000;
+  }
+
+  [data-groove] {
+    flex-shrink: 0;
+    border-width: 0;
+    background-image: linear-gradient(
+      var(--groove-direction, to bottom),
+      var(--primitive-groove-shadow) 0 1px,
+      var(--primitive-groove-highlight) 1px 2px
+    );
+  }
+  [data-groove="horizontal"] {
+    height: 2px;
+  }
+  [data-groove="vertical"] {
+    --groove-direction: to right;
+    width: 2px;
+    align-self: stretch;
+  }
+  [data-carve] {
+    background-image: linear-gradient(
+      to bottom,
+      var(--primitive-groove-shadow) 0 1px,
+      var(--primitive-groove-highlight) 1px 2px
+    );
+    background-repeat: no-repeat;
+    background-size: 100% 2px;
+  }
+  [data-carve="top"] {
+    background-position: top;
+  }
+  [data-carve="bottom"] {
+    background-position: bottom;
+  }
+
+  /* Wensity Switch transitions */
+  [data-slot="switch-control"] [data-slot="switch-knob"] {
+    transition: transform var(--primitive-motion-moderate) var(--primitive-ease);
+  }
+  [data-slot="switch-control"][data-checked] [data-slot="switch-knob"][data-size="sm"] {
+    transform: translateX(16px);
+  }
+  [data-slot="switch-control"][data-checked] [data-slot="switch-knob"][data-size="md"] {
+    transform: translateX(20px);
+  }
+  [data-slot="switch-control"][data-checked] [data-slot="switch-knob"][data-size="lg"] {
+    transform: translateX(24px);
+  }
+  [data-slot="switch-control"] [data-slot="switch-segment-indicator"] {
+    transition: transform var(--primitive-motion-moderate) var(--primitive-ease);
+  }
+  [data-slot="switch-control"][data-checked] [data-slot="switch-segment-indicator"] {
+    transform: translateX(100%);
+  }
+  [data-slot="switch-power-icon"] {
+    position: absolute;
+    inset: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transform: scale(0.8);
+    transition: opacity var(--primitive-motion-fast) var(--primitive-ease),
+      transform var(--primitive-motion-moderate) var(--primitive-ease);
+  }
+  [data-slot="switch-power-icon"][data-active="true"] {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  /* Project bridges on Wensity button / badge */
+  .wensity-button.wensity-button--accent {
+    --surface-face: var(--section);
+    --surface-rim: color-mix(in srgb, var(--section) 88%, black);
+    --surface-rim-top: color-mix(in srgb, var(--section) 82%, white);
+    color: #ffffff;
+    box-shadow: 0 6px 20px -8px color-mix(in srgb, var(--section) 70%, transparent);
+  }
+  .wensity-button.wensity-button--accent:hover:not(:disabled) {
+    --surface-face: color-mix(in srgb, var(--section) 88%, white);
+  }
+  .wensity-badge--section {
+    border-color: color-mix(in srgb, var(--section) 24%, transparent);
+    background-color: color-mix(in srgb, var(--section) 12%, transparent);
+    color: var(--section);
+  }
+}
+
+@utility scrollbar-hidden {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  &::-webkit-scrollbar {
+    display: none;
   }
 }
 
@@ -450,8 +891,8 @@
     --muted: #5f594f;
     --line: rgba(21, 19, 15, 0.12);
     --line-strong: rgba(21, 19, 15, 0.22);
-    --accent: #7a5c2c;
-    --section: #6f6656;
+    --accent: #007aff;
+    --section: #007aff;
   }
   body {
     background: #fff !important;
@@ -473,82 +914,12 @@
   }
 }
 
-/* affectUI button – project bridges (accent section colour, compact icon sizes) */
-.ui-button > .ui-button__label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.ui-button > .ui-button__label > svg,
-.ui-button > svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-.ui-button[data-variant="primary"].ui-button--accent {
-  background: var(--section);
-  border-color: transparent;
-  color: #0a0a0b;
-  box-shadow:
-    0 6px 24px -8px var(--section),
-    0 0 0 1px color-mix(in srgb, var(--section) 55%, transparent);
-}
-.ui-button[data-variant="primary"].ui-button--accent:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--section) 86%, white);
-}
-.ui-button[data-variant="secondary"].ui-button--subtle {
-  background: var(--surface-2);
-  border-color: transparent;
-  box-shadow: none;
-}
-.ui-button[data-variant="ghost"].ui-button--link {
-  height: auto;
-  padding: 0;
-  background: transparent;
-  color: var(--section);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.ui-button.ui-button--icon {
-  width: 36px;
-  height: 36px;
-  padding: 0;
-}
-.ui-button.ui-button--icon-sm {
-  width: 28px;
-  height: 28px;
-  padding: 0;
-}
-.ui-button.ui-button--icon > .ui-button__label > svg,
-.ui-button.ui-button--icon-sm > .ui-button__label > svg {
-  width: 15px;
-  height: 15px;
-}
-
-/* affectUI badge – section tint and outline variants */
-.ui-bdg[data-tone].ui-bdg--section {
-  background: color-mix(in srgb, var(--section) 14%, transparent);
-  color: var(--section);
-}
-.ui-bdg[data-tone].ui-bdg--outline {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-  color: var(--muted);
-}
-
-/* affectUI select – use the project's hover surface for the gliding highlight */
-.ui-sel.ui-sel {
-  --ui-sel-glow: var(--surface-2);
-}
-
 /* ------------------------------------------------------------------ type scale
-   Titles keep their sizes; body copy, metadata and controls sit one step larger
-   so dense screens stay readable. Unlayered on purpose: these replace the
-   generated Tailwind utilities of the same name. */
+   Minimum readable metadata floor (12px+ for real copy/labels). */
 .text-xs { font-size: 13px; }
 .text-sm { font-size: 15px; }
-.text-\[8px\] { font-size: 10px; }
-.text-\[9px\] { font-size: 11px; }
+.text-\[8px\] { font-size: 11px; }
+.text-\[9px\] { font-size: 12px; }
 .text-\[10px\] { font-size: 12px; }
 .text-\[11px\] { font-size: 12.5px; }
 .text-\[12px\] { font-size: 13px; }
@@ -558,14 +929,3 @@
 .text-\[14px\] { font-size: 15px; }
 .text-\[14\.5px\] { font-size: 15.5px; }
 .text-\[15px\] { font-size: 16px; }
-
-/* affectUI controls follow the same scale */
-.ui-button.ui-button { --fs: 15px; }
-.ui-button.ui-button[data-size="sm"] { --fs: 14px; }
-.ui-button.ui-button[data-size="lg"] { --fs: 16px; }
-.ui-bdg.ui-bdg { font-size: 12px; }
-.ui-sel.ui-sel { font-size: 14px; }
-.ui-sel.ui-sel[data-size="sm"] { --fs: 14px; }
-.ui-sel .ui-sel__label { font-size: 14px; }
-.ui-sel .ui-sel__option { font-size: 14px; }
-.ui-sel .ui-sel__message { font-size: 13px; }

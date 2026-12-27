@@ -1,7 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { isBookType, SECTION_LIST, SECTIONS, sectionOf, statusLabel, TYPE_META } from "./media";
+import {
+  entryDetailHref,
+  isBookType,
+  SECTION_LIST,
+  SECTIONS,
+  sectionForRoute,
+  sectionOf,
+  statusLabel,
+  TYPE_META,
+} from "./media";
 
 describe("sections", () => {
+  it("maps section routes under /archive/*", () => {
+    expect(SECTIONS.games.href).toBe("/archive/games");
+    expect(SECTIONS.movies.href).toBe("/archive/movies");
+    expect(SECTIONS.anime.href).toBe("/archive/anime");
+    expect(SECTIONS.books.href).toBe("/archive/books");
+    expect(entryDetailHref("anime", "123")).toBe("/archive/anime/123");
+    expect(sectionForRoute("games")?.key).toBe("games");
+    expect(sectionForRoute("/archive/books")?.key).toBe("books");
+  });
+
   it("covers every media type exactly once", () => {
     const assigned = SECTION_LIST.flatMap((section) => section.types);
     expect(new Set(assigned).size).toBe(assigned.length);

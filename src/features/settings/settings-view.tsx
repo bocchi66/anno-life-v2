@@ -37,6 +37,7 @@ import { imageSrc } from "@/lib/images";
 import { SECTION_LIST } from "@/lib/media";
 import { cn } from "@/lib/utils";
 import { GlassThemeToggle } from "./glass-theme-toggle";
+import { ApiTokensPanel, type PublicApiTokenItem } from "./api-tokens-panel";
 
 interface ProviderRow {
   id: string;
@@ -58,6 +59,7 @@ interface SettingsViewProps {
   steamAccount: Account | null;
   bangumiAccount: Account | null;
   passwordChanged: boolean;
+  apiTokens: PublicApiTokenItem[];
 }
 
 interface FieldConfig {
@@ -150,6 +152,7 @@ export function SettingsView({
   steamAccount,
   bangumiAccount,
   passwordChanged,
+  apiTokens,
 }: SettingsViewProps) {
   const router = useRouter();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -580,7 +583,7 @@ export function SettingsView({
             label="Steam"
             account={steamAccount}
             emptyHint="在导入中心填写 SteamID 关联"
-            href="/import"
+            href="/archive/import"
             unlinking={unlinkingProvider === "steam"}
             onUnlink={() => void unlinkAccount("steam", "Steam")}
           />
@@ -588,7 +591,7 @@ export function SettingsView({
             label="Bangumi"
             account={bangumiAccount}
             emptyHint="在导入中心填写用户名导入"
-            href="/import"
+            href="/archive/import"
             unlinking={unlinkingProvider === "bangumi"}
             onUnlink={() => void unlinkAccount("bangumi", "Bangumi")}
           />
@@ -668,6 +671,8 @@ export function SettingsView({
         </div>
       </section>
 
+      <ApiTokensPanel initialTokens={apiTokens} />
+
       <section className="space-y-4">
         <h2 className="display text-2xl">数据</h2>
         <div className="rounded-xl border border-line bg-surface/40 p-5">
@@ -683,7 +688,7 @@ export function SettingsView({
       </section>
 
       <p className="border-t border-line pt-6 text-center text-xs text-muted/70">
-        Anon Life v0.2 · 单用户自托管 · 数据只属于你
+        Anon Life · 个人生活工作台 · 单用户自托管
       </p>
     </div>
   );

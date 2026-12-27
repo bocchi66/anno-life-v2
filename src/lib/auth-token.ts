@@ -42,12 +42,14 @@ async function key(secret: string): Promise<CryptoKey> {
 
 export async function createSessionToken(
   ttlSeconds = SESSION_TTL_SECONDS,
+  sessionVersion = 0,
 ): Promise<{ token: string; expiresAt: Date }> {
   const now = Math.floor(Date.now() / 1000);
   const payload = {
     sub: "owner",
     iat: now,
     exp: now + ttlSeconds,
+    v: sessionVersion,
     n: crypto.randomUUID().slice(0, 8),
   };
   const body = toBase64Url(encoder.encode(JSON.stringify(payload)));
@@ -62,6 +64,7 @@ export interface SessionPayload {
   sub: string;
   iat: number;
   exp: number;
+  v?: number;
   n?: string;
 }
 

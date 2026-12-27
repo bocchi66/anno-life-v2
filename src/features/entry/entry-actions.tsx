@@ -51,7 +51,7 @@ export function EntryActions({
     try {
       await apiFetch(`/api/entries/${entryId}`, { method: "DELETE" });
       toast.success("条目已删除");
-      router.push(`/${section}`);
+      router.push(`/archive/${section}`);
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "删除失败");

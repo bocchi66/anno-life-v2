@@ -7,7 +7,7 @@ import { Rating } from "@/components/media/rating";
 import { StatusSelect } from "@/components/media/status";
 import { EpisodePlusButton, FavoriteButton } from "@/components/media/quick-actions";
 import { Progress } from "@/components/ui/progress";
-import { TYPE_META, isBookType, sectionOf } from "@/lib/media";
+import { TYPE_META, entryDetailHref, isBookType, sectionOf } from "@/lib/media";
 import { cn, formatHours } from "@/lib/utils";
 import type { LibraryEntry } from "@/lib/library";
 
@@ -40,7 +40,7 @@ export function EntryCard({
 }) {
   const { item, entry: record, videoDetail, bookDetail, gameDetail } = entry;
   const section = sectionOf(item.type);
-  const href = `/${section.key}/${item.id}`;
+  const href = entryDetailHref(section.key, item.id);
   const total = record.progressTotal ?? videoDetail?.episodesCount ?? bookDetail?.pageCount ?? null;
   const progressPct =
     record.progress && total ? Math.min(100, Math.round((record.progress / total) * 100)) : null;
@@ -162,7 +162,7 @@ export function EntryRow({
 }) {
   const { item, entry: record, videoDetail, bookDetail, gameDetail } = entry;
   const section = sectionOf(item.type);
-  const href = `/${section.key}/${item.id}`;
+  const href = entryDetailHref(section.key, item.id);
   const total = record.progressTotal ?? videoDetail?.episodesCount ?? bookDetail?.pageCount ?? null;
   const progressPct = record.progress && total ? Math.min(100, Math.round((record.progress / total) * 100)) : 0;
   const isVideo = item.type !== "game" && !isBookType(item.type);

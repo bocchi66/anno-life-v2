@@ -1,4 +1,5 @@
 import {
+  type AnyPgColumn,
   boolean,
   date,
   index,
@@ -337,6 +338,536 @@ export const providerCache = pgTable(
   (t) => [uniqueIndex("provider_cache_key_idx").on(t.provider, t.requestKey)],
 );
 
+/* ----------------------------------------------------------- workbench m1 */
+
+export const taskStatusEnum = pgEnum("task_status", [
+  "todo",
+  "in_progress",
+  "done",
+  "cancelled",
+]);
+
+export const taskPriorityEnum = pgEnum("task_priority", ["p1", "p2", "p3", "p4"]);
+
+export interface TaskRecurrenceRule {
+  freq: "daily" | "weekly" | "monthly";
+  interval: number;
+  byWeekday?: number[];
+  until?: string;
+}
+
+export const tasks = pgTable(
+  "tasks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    title: text("title").notNull(),
+    description: text("description"),
+    status: taskStatusEnum("status").notNull().default("todo"),
+    priority: taskPriorityEnum("priority").notNull().default("p2"),
+    tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    isAllDay: boolean("is_all_day").notNull().default(true),
+    startDate: date("start_date"),
+    dueDate: date("due_date"),
+    startAt: timestamp("start_at", { withTimezone: true }),
+    endAt: timestamp("end_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    recurrenceRule: jsonb("recurrence_rule").$type<TaskRecurrenceRule | null>(),
+    recurrenceParentId: uuid("recurrence_parent_id"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    projectId: uuid("project_id").references((): AnyPgColumn => projects.id, { onDelete: "set null" }),
+    goalId: uuid("goal_id").references((): AnyPgColumn => goals.id, { onDelete: "set null" }),
+    linkedItemId: uuid("linked_item_id").references(() => items.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("tasks_start_due_idx").on(t.startDate, t.dueDate),
+    index("tasks_due_status_idx").on(t.dueDate, t.status),
+    index("tasks_status_order_idx").on(t.status, t.sortOrder),
+    index("tasks_completed_idx").on(t.completedAt),
+    index("tasks_project_idx").on(t.projectId),
+    index("tasks_goal_idx").on(t.goalId),
+  ],
+);
+
+export const taskSubtasks = pgTable(
+  "task_subtasks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    completed: boolean("completed").notNull().default(false),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("task_subtasks_task_idx").on(t.taskId, t.sortOrder)],
+);
+
+export const memos = pgTable(
+  "memos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    content: text("content").notNull(),
+    tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    pinned: boolean("pinned").notNull().default(false),
+    archived: boolean("archived").notNull().default(false),
+    attachmentIds: uuid("attachment_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    linkedItemId: uuid("linked_item_id").references(() => items.id, { onDelete: "set null" }),
+    source: text("source").notNull().default("web"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("memos_archived_pinned_created_idx").on(t.archived, t.pinned, t.createdAt),
+    index("memos_created_idx").on(t.createdAt),
+  ],
+);
+
+export const memoRelations = pgTable(
+  "memo_relations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    memoId: uuid("memo_id")
+      .notNull()
+      .references(() => memos.id, { onDelete: "cascade" }),
+    relatedMemoId: uuid("related_memo_id")
+      .notNull()
+      .references(() => memos.id, { onDelete: "cascade" }),
+    relationType: text("relation_type").notNull().default("reference"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("memo_relations_unique_idx").on(t.memoId, t.relatedMemoId, t.relationType),
+    index("memo_relations_related_idx").on(t.relatedMemoId),
+  ],
+);
+
+export const documents = pgTable(
+  "documents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    title: text("title").notNull(),
+    category: text("category").notNull().default("知识笔记"),
+    content: text("content").notNull().default(""),
+    tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    pinned: boolean("pinned").notNull().default(false),
+    archived: boolean("archived").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("documents_category_updated_idx").on(t.archived, t.category, t.updatedAt)],
+);
+
+export const attachments = pgTable(
+  "attachments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    filename: text("filename").notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    storagePath: text("storage_path").notNull(),
+    entityType: text("entity_type"),
+    entityId: uuid("entity_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("attachments_storage_path_idx").on(t.storagePath),
+    index("attachments_entity_idx").on(t.entityType, t.entityId),
+  ],
+);
+
+export const apiTokens = pgTable(
+  "api_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    tokenPrefix: text("token_prefix").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    scopes: text("scopes").array().notNull().default(sql`'{read,memos:write,tasks:write}'::text[]`),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("api_tokens_hash_idx").on(t.tokenHash)],
+);
+
+/* ----------------------------------------------------------- workbench m2 */
+
+export const goalStatusEnum = pgEnum("goal_status", [
+  "active",
+  "completed",
+  "paused",
+  "archived",
+]);
+
+export const projectStatusEnum = pgEnum("project_status", [
+  "planned",
+  "active",
+  "on_hold",
+  "completed",
+  "archived",
+]);
+
+export const reviewPeriodTypeEnum = pgEnum("review_period_type", [
+  "weekly",
+  "monthly",
+  "quarterly",
+  "yearly",
+]);
+
+export interface ReviewMetricsSnapshot {
+  tasksCompleted: number;
+  tasksCreated: number;
+  habitCheckIns: number;
+  habitTargetTotal: number;
+  memosCreated: number;
+  docsUpdated: number;
+  archiveCompleted: number;
+  archiveLoggedMin: number;
+  activeGoalsAvgProgress: number;
+  projectsCompleted: number;
+  capturedAt: string;
+}
+
+export const focusAreas = pgTable(
+  "focus_areas",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    description: text("description"),
+    color: text("color").notNull().default("#007AFF"),
+    icon: text("icon"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    archived: boolean("archived").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("focus_areas_archived_order_idx").on(t.archived, t.sortOrder)],
+);
+
+export const goals = pgTable(
+  "goals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    areaId: uuid("area_id").references(() => focusAreas.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    description: text("description"),
+    status: goalStatusEnum("status").notNull().default("active"),
+    timeframe: text("timeframe"),
+    startDate: date("start_date"),
+    targetDate: date("target_date"),
+    progress: integer("progress").notNull().default(0),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("goals_status_area_idx").on(t.status, t.areaId),
+    index("goals_target_date_idx").on(t.targetDate),
+  ],
+);
+
+export const keyResults = pgTable(
+  "key_results",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    goalId: uuid("goal_id")
+      .notNull()
+      .references(() => goals.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    startValue: numeric("start_value", { precision: 12, scale: 2 }).notNull().default("0"),
+    currentValue: numeric("current_value", { precision: 12, scale: 2 }).notNull().default("0"),
+    targetValue: numeric("target_value", { precision: 12, scale: 2 }).notNull().default("100"),
+    unit: text("unit").notNull().default("%"),
+    weight: integer("weight").notNull().default(1),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("key_results_goal_idx").on(t.goalId, t.sortOrder)],
+);
+
+export const projects = pgTable(
+  "projects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    areaId: uuid("area_id").references(() => focusAreas.id, { onDelete: "set null" }),
+    goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    description: text("description"),
+    status: projectStatusEnum("status").notNull().default("active"),
+    color: text("color").notNull().default("#007AFF"),
+    startDate: date("start_date"),
+    dueDate: date("due_date"),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("projects_status_order_idx").on(t.status, t.sortOrder),
+    index("projects_goal_idx").on(t.goalId),
+    index("projects_area_idx").on(t.areaId),
+  ],
+);
+
+export const habits = pgTable(
+  "habits",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    areaId: uuid("area_id").references(() => focusAreas.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    description: text("description"),
+    frequencyType: text("frequency_type").notNull().default("daily"),
+    targetPerPeriod: integer("target_per_period").notNull().default(1),
+    targetDays: integer("target_days").array().notNull().default(sql`'{}'::integer[]`),
+    unit: text("unit"),
+    color: text("color").notNull().default("#34C759"),
+    icon: text("icon"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    archived: boolean("archived").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("habits_archived_order_idx").on(t.archived, t.sortOrder)],
+);
+
+export const habitLogs = pgTable(
+  "habit_logs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    habitId: uuid("habit_id")
+      .notNull()
+      .references(() => habits.id, { onDelete: "cascade" }),
+    logDate: date("log_date").notNull(),
+    count: integer("count").notNull().default(1),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("habit_logs_habit_date_idx").on(t.habitId, t.logDate),
+    index("habit_logs_date_idx").on(t.logDate),
+  ],
+);
+
+export const periodicReviews = pgTable(
+  "periodic_reviews",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    periodType: reviewPeriodTypeEnum("period_type").notNull(),
+    periodKey: text("period_key").notNull(),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date").notNull(),
+    title: text("title").notNull(),
+    highlights: text("highlights"),
+    challenges: text("challenges"),
+    nextFocus: text("next_focus"),
+    summaryMd: text("summary_md").notNull().default(""),
+    metricsSnapshot: jsonb("metrics_snapshot").$type<ReviewMetricsSnapshot | null>(),
+    rating: integer("rating"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("periodic_reviews_period_key_idx").on(t.periodType, t.periodKey),
+    index("periodic_reviews_dates_idx").on(t.periodType, t.startDate),
+  ],
+);
+
+/* ----------------------------------------------------------- workbench m3 */
+
+export const financeTxTypeEnum = pgEnum("finance_tx_type", [
+  "expense",
+  "income",
+  "transfer",
+]);
+
+export const assetKindEnum = pgEnum("asset_kind", ["long_term", "short_term"]);
+
+export const assetStatusEnum = pgEnum("asset_status", [
+  "in_use",
+  "idle",
+  "retired",
+  "sold",
+]);
+
+export const focusSessionStatusEnum = pgEnum("focus_session_status", [
+  "completed",
+  "aborted",
+]);
+
+export interface WorkoutExerciseEntry {
+  exerciseId?: string | null;
+  name: string;
+  sets?: number | null;
+  reps?: number | null;
+  weightKg?: number | null;
+  durationMin?: number | null;
+  distanceKm?: number | null;
+  note?: string | null;
+}
+
+export const financeTransactions = pgTable(
+  "finance_transactions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    txType: financeTxTypeEnum("tx_type").notNull().default("expense"),
+    amountCents: integer("amount_cents").notNull(),
+    currency: text("currency").notNull().default("CNY"),
+    category: text("category").notNull().default("其他"),
+    accountName: text("account_name").notNull().default("默认账户"),
+    counterparty: text("counterparty"),
+    note: text("note"),
+    occurredOn: date("occurred_on").notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+    source: text("source").notNull().default("manual"),
+    importHash: text("import_hash"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("finance_tx_import_hash_idx").on(t.importHash),
+    index("finance_tx_date_type_idx").on(t.occurredOn, t.txType),
+    index("finance_tx_category_idx").on(t.category),
+  ],
+);
+
+export const financeBudgets = pgTable(
+  "finance_budgets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    periodKey: text("period_key").notNull(),
+    category: text("category").notNull(),
+    limitCents: integer("limit_cents").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("finance_budgets_period_cat_idx").on(t.periodKey, t.category)],
+);
+
+export const assets = pgTable(
+  "assets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    kind: assetKindEnum("kind").notNull().default("long_term"),
+    status: assetStatusEnum("status").notNull().default("in_use"),
+    category: text("category").notNull().default("数码硬件"),
+    brand: text("brand"),
+    purchasePriceCents: integer("purchase_price_cents").notNull(),
+    resalePriceCents: integer("resale_price_cents"),
+    purchaseDate: date("purchase_date").notNull(),
+    retiredDate: date("retired_date"),
+    warrantyUntil: date("warranty_until"),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("assets_status_kind_idx").on(t.status, t.kind),
+    index("assets_purchase_date_idx").on(t.purchaseDate),
+  ],
+);
+
+export const bodyMetrics = pgTable(
+  "body_metrics",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    recordedOn: date("recorded_on").notNull(),
+    weightKg: numeric("weight_kg", { precision: 5, scale: 2 }),
+    bodyFatPct: numeric("body_fat_pct", { precision: 4, scale: 1 }),
+    sleepHours: numeric("sleep_hours", { precision: 4, scale: 1 }),
+    restingHr: integer("resting_hr"),
+    steps: integer("steps"),
+    waterMl: integer("water_ml"),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("body_metrics_date_idx").on(t.recordedOn)],
+);
+
+export const exerciseLibrary = pgTable(
+  "exercise_library",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    category: text("category").notNull().default("力量"),
+    muscleGroup: text("muscle_group"),
+    defaultUnit: text("default_unit").notNull().default("次"),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("exercise_library_name_idx").on(t.name)],
+);
+
+export const workoutLogs = pgTable(
+  "workout_logs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workoutDate: date("workout_date").notNull(),
+    title: text("title").notNull(),
+    durationMin: integer("duration_min").notNull().default(30),
+    calories: integer("calories"),
+    exercises: jsonb("exercises").$type<WorkoutExerciseEntry[]>().notNull().default(sql`'[]'::jsonb`),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("workout_logs_date_idx").on(t.workoutDate)],
+);
+
+export const focusSessions = pgTable(
+  "focus_sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    title: text("title").notNull().default("专注番茄"),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    plannedMin: integer("planned_min").notNull().default(25),
+    durationMin: integer("duration_min").notNull(),
+    status: focusSessionStatusEnum("status").notNull().default("completed"),
+    coinsEarned: integer("coins_earned").notNull().default(0),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }).notNull(),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("focus_sessions_started_idx").on(t.startedAt)],
+);
+
+export const shopRewards = pgTable(
+  "shop_rewards",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    title: text("title").notNull(),
+    description: text("description"),
+    costCoins: integer("cost_coins").notNull(),
+    stock: integer("stock"),
+    redeemedCount: integer("redeemed_count").notNull().default(0),
+    archived: boolean("archived").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("shop_rewards_archived_idx").on(t.archived)],
+);
+
+export const coinLedger = pgTable(
+  "coin_ledger",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    delta: integer("delta").notNull(),
+    reason: text("reason").notNull(),
+    sourceType: text("source_type").notNull().default("manual"),
+    sourceId: uuid("source_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("coin_ledger_created_idx").on(t.createdAt)],
+);
+
 /* ---------------------------------------------------------------- types  */
 
 export type Item = typeof items.$inferSelect;
@@ -350,3 +881,49 @@ export type SyncRun = typeof syncRuns.$inferSelect;
 export type MediaType = (typeof mediaTypeEnum.enumValues)[number];
 export type EntryStatus = (typeof entryStatusEnum.enumValues)[number];
 export type ProviderId = (typeof providerEnum.enumValues)[number];
+
+export type Task = typeof tasks.$inferSelect;
+export type NewTask = typeof tasks.$inferInsert;
+export type TaskSubtask = typeof taskSubtasks.$inferSelect;
+export type Memo = typeof memos.$inferSelect;
+export type NewMemo = typeof memos.$inferInsert;
+export type MemoRelation = typeof memoRelations.$inferSelect;
+export type Document = typeof documents.$inferSelect;
+export type NewDocument = typeof documents.$inferInsert;
+export type Attachment = typeof attachments.$inferSelect;
+export type ApiToken = typeof apiTokens.$inferSelect;
+export type TaskStatus = (typeof taskStatusEnum.enumValues)[number];
+export type TaskPriority = (typeof taskPriorityEnum.enumValues)[number];
+
+export type FocusArea = typeof focusAreas.$inferSelect;
+export type NewFocusArea = typeof focusAreas.$inferInsert;
+export type Goal = typeof goals.$inferSelect;
+export type NewGoal = typeof goals.$inferInsert;
+export type KeyResult = typeof keyResults.$inferSelect;
+export type NewKeyResult = typeof keyResults.$inferInsert;
+export type Project = typeof projects.$inferSelect;
+export type NewProject = typeof projects.$inferInsert;
+export type Habit = typeof habits.$inferSelect;
+export type NewHabit = typeof habits.$inferInsert;
+export type HabitLog = typeof habitLogs.$inferSelect;
+export type PeriodicReview = typeof periodicReviews.$inferSelect;
+export type NewPeriodicReview = typeof periodicReviews.$inferInsert;
+export type GoalStatus = (typeof goalStatusEnum.enumValues)[number];
+export type ProjectStatus = (typeof projectStatusEnum.enumValues)[number];
+export type ReviewPeriodType = (typeof reviewPeriodTypeEnum.enumValues)[number];
+
+export type FinanceTransaction = typeof financeTransactions.$inferSelect;
+export type NewFinanceTransaction = typeof financeTransactions.$inferInsert;
+export type FinanceBudget = typeof financeBudgets.$inferSelect;
+export type Asset = typeof assets.$inferSelect;
+export type NewAsset = typeof assets.$inferInsert;
+export type BodyMetric = typeof bodyMetrics.$inferSelect;
+export type ExerciseItem = typeof exerciseLibrary.$inferSelect;
+export type WorkoutLog = typeof workoutLogs.$inferSelect;
+export type FocusSession = typeof focusSessions.$inferSelect;
+export type ShopReward = typeof shopRewards.$inferSelect;
+export type CoinLedgerEntry = typeof coinLedger.$inferSelect;
+export type FinanceTxType = (typeof financeTxTypeEnum.enumValues)[number];
+export type AssetKind = (typeof assetKindEnum.enumValues)[number];
+export type AssetStatus = (typeof assetStatusEnum.enumValues)[number];
+export type FocusSessionStatus = (typeof focusSessionStatusEnum.enumValues)[number];

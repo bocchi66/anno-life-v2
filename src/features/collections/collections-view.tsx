@@ -45,7 +45,7 @@ export function CollectionsView({ collections }: { collections: CollectionSummar
       setOpen(false);
       setName("");
       setDescription("");
-      router.push(`/collections/${created.id}`);
+      router.push(`/archive/collections/${created.id}`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "创建失败");
     } finally {
@@ -118,7 +118,7 @@ export function CollectionsView({ collections }: { collections: CollectionSummar
               key={collection.id}
               className="group relative overflow-hidden rounded-2xl border border-line bg-surface/40 transition-colors hover:border-line-strong"
             >
-              <Link href={`/collections/${collection.id}`} className="block">
+              <Link href={`/archive/collections/${collection.id}`} className="block">
                 <div className="flex gap-1.5 px-5 pt-5">
                   {Array.from({ length: 4 }).map((_, index) => {
                     const cover = collection.covers?.[index];
@@ -250,7 +250,7 @@ export function CollectionDetail({
     <div className="fade-up space-y-8">
       <header className="flex flex-col gap-4 border-b border-line pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <Link href="/collections" className="text-xs font-medium text-muted hover:text-ink">
+          <Link href="/archive/collections" className="text-xs font-medium text-muted hover:text-ink">
             ← 片单
           </Link>
           <h1 className="display mt-2 text-3xl leading-[1.1] sm:text-[2.5rem]">{collection.name}</h1>

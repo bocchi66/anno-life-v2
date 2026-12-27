@@ -3,8 +3,8 @@ import { Providers } from "@/components/providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Anon Life · 个人兴趣档案", template: "%s · Anon Life" },
-  description: "把游戏、影视、动漫与书籍收进同一座私人图书馆。",
+  title: { default: "Anon Life · 个人工作台", template: "%s · Anon Life" },
+  description: "自托管个人生活工作台：日历待办、Memos 笔记与兴趣档案。",
   applicationName: "Anon Life",
   manifest: "/manifest.webmanifest",
   appleWebApp: { capable: true, title: "Anon Life", statusBarStyle: "black-translucent" },
@@ -13,8 +13,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#0a0a0b" },
-    { media: "(prefers-color-scheme: light)", color: "#f7f5f0" },
+    { media: "(prefers-color-scheme: dark)", color: "#000000" },
+    { media: "(prefers-color-scheme: light)", color: "#f5f5f7" },
   ],
   width: "device-width",
   initialScale: 1,

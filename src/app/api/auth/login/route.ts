@@ -1,16 +1,19 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { startSession } from "@/lib/session";
-import { loginRateLimited, recordLoginFailure, clearLoginFailures, verifyAdminPassword } from "@/lib/password";
+import {
+  loginRateLimited,
+  recordLoginFailure,
+  clearLoginFailures,
+  resolveClientIp,
+  verifyAdminPassword,
+} from "@/lib/password";
 import { fail } from "@/lib/api";
 
 const schema = z.object({ password: z.string().min(1) });
 
 export async function POST(request: Request) {
-  const ip =
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    request.headers.get("x-real-ip") ||
-    "local";
+  const ip = resolveClientIp(request);
 
   if (loginRateLimited(ip)) {
     return fail("RATE_LIMITED", "尝试次数过多，请 10 分钟后再试", 429);
@@ -26,7 +29,14 @@ export async function POST(request: Request) {
   const parsed = schema.safeParse(body);
   if (!parsed.success) return fail("VALIDATION_ERROR", "请输入密码", 422);
 
-  const valid = await verifyAdminPassword(parsed.data.password);
+  let valid = false;
+  try {
+    valid = await verifyAdminPassword(parsed.data.password);
+  } catch (error) {
+    console.error("[auth.login] database unavailable", error);
+    return fail("SERVICE_UNAVAILABLE", "数据库暂不可用，请稍后重试", 503);
+  }
+
   if (!valid) {
     recordLoginFailure(ip);
     return fail("INVALID_PASSWORD", "密码不正确", 401);

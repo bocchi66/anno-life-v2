@@ -1,0 +1,784 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, Plus, Repeat } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { cn, todayISO, toDateOnly } from "@/lib/utils";
+import {
+  PRIORITY_META,
+  addDaysYmd,
+  addMonthsYmd,
+  diffDaysYmd,
+  formatTimeRange,
+  getTaskDateSpan,
+  monthGridDays,
+  packWeekTaskLanes,
+  startOfWeekMonday,
+  type CalendarZoom,
+  type PlacedWeekTask,
+  type TaskItem,
+} from "./types";
+
+const WEEKDAYS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+const HOURS = Array.from({ length: 18 }, (_, i) => i + 6); // 06:00 - 23:00
+const MAX_MONTH_LANES = 4;
+const MONTH_HEADER_OFFSET = 44;
+const BAR_HEIGHT = 30;
+const BAR_ROW_GAP = 6;
+const LANE_PITCH = BAR_HEIGHT + BAR_ROW_GAP;
+const MONTH_BASE_MIN_HEIGHT = 168;
+
+interface ResizeState {
+  taskId: string;
+  edge: "start" | "end";
+  origStart: string;
+  origEnd: string;
+  currentStart: string;
+  currentEnd: string;
+}
+
+function getTaskHour(task: TaskItem): number | null {
+  if (task.isAllDay || !task.startAt) return null;
+  const d = new Date(task.startAt);
+  if (Number.isNaN(d.getTime())) return null;
+  return Math.min(23, Math.max(6, d.getHours()));
+}
+
+function findCalendarDateFromPoint(clientX: number, clientY: number): string | null {
+  if (typeof document === "undefined") return null;
+  const elements = document.elementsFromPoint(clientX, clientY);
+  for (const el of elements) {
+    if (el instanceof HTMLElement && el.dataset.calendarDate) {
+      return el.dataset.calendarDate;
+    }
+    const closest = el instanceof Element ? el.closest<HTMLElement>("[data-calendar-date]") : null;
+    if (closest?.dataset.calendarDate) {
+      return closest.dataset.calendarDate;
+    }
+  }
+  return null;
+}
+
+export function CalendarView({
+  tasks,
+  onSelectTask,
+  onToggleDone,
+  onQuickCreateForDate,
+  onReschedule,
+  onUpdateDateRange,
+}: {
+  tasks: TaskItem[];
+  onSelectTask: (task: TaskItem) => void;
+  onToggleDone: (task: TaskItem) => void;
+  onQuickCreateForDate: (dueDate: string, hour?: number) => void;
+  onReschedule: (
+    taskId: string,
+    targetDate: string,
+    targetHour?: number,
+    originDate?: string,
+  ) => void;
+  onUpdateDateRange: (taskId: string, startDate: string, dueDate: string) => void;
+}) {
+  const today = todayISO();
+  const [zoom, setZoom] = useState<CalendarZoom>("month");
+  const [anchorYmd, setAnchorYmd] = useState(today);
+  const [dragOverKey, setDragOverKey] = useState<string | null>(null);
+  const [resizeState, setResizeState] = useState<ResizeState | null>(null);
+  const [expandedWeeks, setExpandedWeeks] = useState<Record<string, boolean>>({});
+
+  const resizeRef = useRef<ResizeState | null>(null);
+  const suppressClickRef = useRef(false);
+  const onUpdateDateRangeRef = useRef(onUpdateDateRange);
+  onUpdateDateRangeRef.current = onUpdateDateRange;
+
+  useEffect(() => {
+    if (!resizeState) return;
+    resizeRef.current = resizeState;
+    document.body.style.cursor = "ew-resize";
+    document.body.style.userSelect = "none";
+
+    function handlePointerMove(event: PointerEvent) {
+      const current = resizeRef.current;
+      if (!current) return;
+      const hoveredYmd = findCalendarDateFromPoint(event.clientX, event.clientY);
+      if (!hoveredYmd) return;
+
+      const nextStart =
+        current.edge === "start"
+          ? hoveredYmd <= current.origEnd
+            ? hoveredYmd
+            : current.origEnd
+          : current.origStart;
+      const nextEnd =
+        current.edge === "end"
+          ? hoveredYmd >= current.origStart
+            ? hoveredYmd
+            : current.origStart
+          : current.origEnd;
+
+      if (nextStart === current.currentStart && nextEnd === current.currentEnd) return;
+      const updated: ResizeState = { ...current, currentStart: nextStart, currentEnd: nextEnd };
+      resizeRef.current = updated;
+      setResizeState(updated);
+    }
+
+    function finishResize() {
+      const finalState = resizeRef.current;
+      resizeRef.current = null;
+      setResizeState(null);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 150);
+
+      if (
+        finalState &&
+        (finalState.currentStart !== finalState.origStart ||
+          finalState.currentEnd !== finalState.origEnd)
+      ) {
+        onUpdateDateRangeRef.current(
+          finalState.taskId,
+          finalState.currentStart,
+          finalState.currentEnd,
+        );
+      }
+    }
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", finishResize);
+    window.addEventListener("pointercancel", finishResize);
+    return () => {
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", finishResize);
+      window.removeEventListener("pointercancel", finishResize);
+    };
+  }, [Boolean(resizeState)]);
+
+  const effectiveTasks = useMemo(() => {
+    if (!resizeState) return tasks;
+    return tasks.map((task) =>
+      task.id === resizeState.taskId
+        ? { ...task, startDate: resizeState.currentStart, dueDate: resizeState.currentEnd }
+        : task,
+    );
+  }, [resizeState, tasks]);
+
+  const [anchorYear, anchorMonth] = useMemo(() => {
+    const [y, m] = anchorYmd.split("-").map(Number);
+    return [y || new Date().getFullYear(), (m || 1) - 1];
+  }, [anchorYmd]);
+
+  const monthCells = useMemo(
+    () => monthGridDays(anchorYear, anchorMonth),
+    [anchorYear, anchorMonth],
+  );
+
+  const monthWeeks = useMemo(
+    () => Array.from({ length: 6 }, (_, i) => monthCells.slice(i * 7, (i + 1) * 7)),
+    [monthCells],
+  );
+
+  const visibleDays = useMemo(() => {
+    if (zoom === "day") return [anchorYmd];
+    const start = startOfWeekMonday(anchorYmd);
+    return Array.from({ length: 7 }, (_, i) => addDaysYmd(start, i));
+  }, [anchorYmd, zoom]);
+
+  const headerTitle = useMemo(() => {
+    if (zoom === "month") return `${anchorYear} 年 ${anchorMonth + 1} 月`;
+    if (zoom === "day") {
+      const d = new Date(`${anchorYmd}T12:00:00`);
+      return d.toLocaleDateString("zh-CN", {
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+        weekday: "short",
+      });
+    }
+    const start = visibleDays[0]!;
+    const end = visibleDays[6]!;
+    return `${start.slice(5)} ~ ${end.slice(5)}`;
+  }, [anchorMonth, anchorYear, anchorYmd, visibleDays, zoom]);
+
+  function shift(dir: -1 | 1) {
+    if (zoom === "month") setAnchorYmd((prev) => addMonthsYmd(prev, dir));
+    else if (zoom === "week") setAnchorYmd((prev) => addDaysYmd(prev, dir * 7));
+    else setAnchorYmd((prev) => addDaysYmd(prev, dir));
+  }
+
+  function startEdgeResize(
+    event: React.PointerEvent,
+    task: TaskItem,
+    edge: "start" | "end",
+  ) {
+    event.stopPropagation();
+    event.preventDefault();
+    const span = getTaskDateSpan(task);
+    if (!span) return;
+    const initial: ResizeState = {
+      taskId: task.id,
+      edge,
+      origStart: span.start,
+      origEnd: span.end,
+      currentStart: span.start,
+      currentEnd: span.end,
+    };
+    resizeRef.current = initial;
+    setResizeState(initial);
+  }
+
+  function startTaskDrag(
+    event: React.DragEvent<HTMLElement>,
+    task: TaskItem,
+    barStartYmd: string,
+    barColSpan: number,
+  ) {
+    if (resizeRef.current) {
+      event.preventDefault();
+      return;
+    }
+    event.stopPropagation();
+    const rect = event.currentTarget.getBoundingClientRect();
+    const relX = rect.width > 0 ? Math.max(0, Math.min(0.999, (event.clientX - rect.left) / rect.width)) : 0;
+    const dayOffset = Math.floor(relX * barColSpan);
+    const originDate = addDaysYmd(barStartYmd, dayOffset);
+    event.dataTransfer.setData("text/task-id", task.id);
+    event.dataTransfer.setData("text/task-origin-date", originDate);
+    event.dataTransfer.effectAllowed = "move";
+  }
+
+  function handleDrop(event: React.DragEvent, targetDate: string, targetHour?: number) {
+    event.preventDefault();
+    setDragOverKey(null);
+    const taskId = event.dataTransfer.getData("text/task-id");
+    const originDate = event.dataTransfer.getData("text/task-origin-date") || undefined;
+    if (taskId) onReschedule(taskId, targetDate, targetHour, originDate);
+  }
+
+  function handleSafeSelect(task: TaskItem) {
+    if (suppressClickRef.current || resizeRef.current) return;
+    onSelectTask(task);
+  }
+
+  const topAllDayTasks = useMemo(
+    () =>
+      effectiveTasks.filter((task) => {
+        if (task.status === "cancelled") return false;
+        const span = getTaskDateSpan(task);
+        if (!span) return false;
+        return task.isAllDay || !task.startAt || span.start !== span.end;
+      }),
+    [effectiveTasks],
+  );
+
+  const placedTopBarTasks = useMemo(
+    () => packWeekTaskLanes(topAllDayTasks, visibleDays),
+    [topAllDayTasks, visibleDays],
+  );
+
+  const maxTopLanes = useMemo(
+    () => placedTopBarTasks.reduce((max, item) => Math.max(max, item.lane + 1), 0),
+    [placedTopBarTasks],
+  );
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="icon-sm" variant="outline" onClick={() => shift(-1)} aria-label="上一周期">
+            <ChevronLeft className="size-4" />
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setAnchorYmd(today)}>
+            今天
+          </Button>
+          <Button size="icon-sm" variant="outline" onClick={() => shift(1)} aria-label="下一周期">
+            <ChevronRight className="size-4" />
+          </Button>
+          <h2 className="ml-2 text-xl font-semibold tracking-tight">{headerTitle}</h2>
+
+          {resizeState ? (
+            <span className="ml-2 inline-flex items-center gap-1.5 rounded-full border border-[var(--accent)]/40 bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-2.5 py-0.5 font-mono text-xs text-[var(--accent)]">
+              调整范围：{resizeState.currentStart.slice(5)} → {resizeState.currentEnd.slice(5)}（
+              {diffDaysYmd(resizeState.currentStart, resizeState.currentEnd) + 1} 天）
+            </span>
+          ) : null}
+        </div>
+
+        <div className="flex items-center gap-3">
+          <span className="hidden text-xs text-muted xl:inline">
+            提示：拖动任务条左右边缘可调整开始与截止日期
+          </span>
+          <div data-surface="well" className="inline-flex rounded-[var(--primitive-radius-control)] p-1">
+            {(
+              [
+                ["month", "月"],
+                ["week", "周"],
+                ["day", "日"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setZoom(key)}
+                data-surface={zoom === key ? "control" : undefined}
+                className={cn(
+                  "rounded-[var(--primitive-radius-item)] px-3.5 py-1.5 text-[13px] font-medium transition-colors",
+                  zoom === key ? "text-ink" : "text-muted hover:text-ink",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {zoom === "month" ? (
+        <div className="surface-card overflow-hidden">
+          <div className="grid grid-cols-7 border-b border-line bg-surface-2/60">
+            {WEEKDAYS.map((day) => (
+              <div key={day} className="px-3 py-3 text-center text-[13px] font-medium text-muted">
+                {day}
+              </div>
+            ))}
+          </div>
+
+          <div className="divide-y divide-line">
+            {monthWeeks.map((weekCells, weekIdx) => {
+              const weekDays = weekCells.map((c) => c.ymd);
+              const weekKey = weekDays[0] ?? String(weekIdx);
+              const isExpanded = Boolean(expandedWeeks[weekKey]);
+              const placed = packWeekTaskLanes(effectiveTasks, weekDays);
+              const totalLaneCount = placed.reduce((max, item) => Math.max(max, item.lane + 1), 0);
+              const hasOverflow = totalLaneCount > MAX_MONTH_LANES;
+              const visibleBars = isExpanded
+                ? placed
+                : placed.filter((item) => item.lane < MAX_MONTH_LANES);
+              const visibleLaneCount = isExpanded
+                ? totalLaneCount
+                : Math.min(totalLaneCount, MAX_MONTH_LANES);
+
+              const overflowByCol = Array.from({ length: 7 }, (_, col) =>
+                placed.filter(
+                  (item) =>
+                    item.lane >= MAX_MONTH_LANES &&
+                    col >= item.colStart &&
+                    col < item.colStart + item.colSpan,
+                ).length,
+              );
+
+              const rowHeight = Math.max(
+                MONTH_BASE_MIN_HEIGHT,
+                MONTH_HEADER_OFFSET -
+                  BAR_ROW_GAP +
+                  visibleLaneCount * LANE_PITCH +
+                  (hasOverflow ? 38 : 16),
+              );
+
+              return (
+                <div
+                  key={weekKey}
+                  className="relative transition-[min-height] duration-200"
+                  style={{ minHeight: `${rowHeight}px` }}
+                >
+                  {/* Day background cells */}
+                  <div
+                    className="grid h-full grid-cols-7 divide-x divide-line transition-[min-height] duration-200"
+                    style={{ minHeight: `${rowHeight}px` }}
+                  >
+                    {weekCells.map((cell, colIdx) => {
+                      const isToday = cell.ymd === today;
+                      const isOver = dragOverKey === cell.ymd;
+                      const overflow = overflowByCol[colIdx] ?? 0;
+
+                      return (
+                        <div
+                          key={cell.ymd}
+                          data-calendar-date={cell.ymd}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            if (dragOverKey !== cell.ymd) setDragOverKey(cell.ymd);
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverKey === cell.ymd) setDragOverKey(null);
+                          }}
+                          onDrop={(e) => handleDrop(e, cell.ymd)}
+                          className={cn(
+                            "group relative flex flex-col justify-between p-2 transition-colors sm:p-2.5",
+                            !cell.inMonth && "bg-surface-2/35 text-muted/60",
+                            isOver && "bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]",
+                          )}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span
+                              className={cn(
+                                "inline-flex size-7 items-center justify-center rounded-full font-mono text-sm font-medium tabular-nums",
+                                isToday
+                                  ? "bg-[var(--accent)] font-semibold text-white"
+                                  : "text-ink-soft",
+                              )}
+                            >
+                              {cell.day}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => onQuickCreateForDate(cell.ymd)}
+                              className="grid size-6 place-items-center rounded-md text-muted opacity-0 transition-opacity hover:bg-surface-2 hover:text-ink group-hover:opacity-100"
+                              aria-label={`在 ${cell.ymd} 新建待办`}
+                            >
+                              <Plus className="size-4" />
+                            </button>
+                          </div>
+
+                          {overflow > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedWeeks((prev) => ({
+                                  ...prev,
+                                  [weekKey]: !isExpanded,
+                                }))
+                              }
+                              className="relative z-20 mt-auto self-start rounded-md px-1.5 py-0.5 font-mono text-xs font-medium text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+                            >
+                              {isExpanded ? "收起" : `+${overflow} 项`}
+                            </button>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Multi-day & single-day task bar lanes */}
+                  {visibleBars.length > 0 ? (
+                    <div
+                      className="pointer-events-none absolute inset-x-0 top-[44px] z-10 grid grid-cols-7 gap-y-1.5 px-1"
+                      style={{ gridAutoRows: `${BAR_HEIGHT}px` }}
+                    >
+                      {visibleBars.map((item) => (
+                        <CalendarTaskBar
+                          key={`${item.task.id}-${weekKey}`}
+                          item={item}
+                          weekDays={weekDays}
+                          isResizingThis={resizeState?.taskId === item.task.id}
+                          disableNativeDrag={Boolean(resizeState)}
+                          onSelect={handleSafeSelect}
+                          onToggleDone={onToggleDone}
+                          onStartResize={startEdgeResize}
+                          onDragStart={startTaskDrag}
+                        />
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <div className="surface-card overflow-x-auto">
+          <div className={cn("min-w-[680px]", zoom === "day" && "min-w-0")}>
+            {/* Day headers */}
+            <div
+              className="grid border-b border-line bg-surface-2/60"
+              style={{ gridTemplateColumns: `76px repeat(${visibleDays.length}, minmax(0, 1fr))` }}
+            >
+              <div className="px-2 py-3 text-center font-mono text-xs text-muted">日期</div>
+              {visibleDays.map((ymd) => {
+                const d = new Date(`${ymd}T12:00:00`);
+                const isToday = ymd === today;
+                return (
+                  <div
+                    key={ymd}
+                    data-calendar-date={ymd}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragOverKey(`allday-${ymd}`);
+                    }}
+                    onDragLeave={() => setDragOverKey(null)}
+                    onDrop={(e) => handleDrop(e, ymd)}
+                    className={cn(
+                      "flex items-center justify-between border-l border-line px-3 py-3",
+                      dragOverKey === `allday-${ymd}` &&
+                        "bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "text-sm font-medium",
+                        isToday ? "text-[var(--accent)]" : "text-ink-soft",
+                      )}
+                    >
+                      {d.toLocaleDateString("zh-CN", {
+                        month: "numeric",
+                        day: "numeric",
+                        weekday: "short",
+                      })}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onQuickCreateForDate(ymd)}
+                      className="grid size-6 place-items-center rounded-md text-muted hover:bg-surface-2 hover:text-ink"
+                      aria-label={`新建 ${ymd} 全天待办`}
+                    >
+                      <Plus className="size-4" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* All-day / Multi-day bar lane section */}
+            <div
+              className="relative grid border-b border-line bg-surface/30"
+              style={{
+                gridTemplateColumns: `76px repeat(${visibleDays.length}, minmax(0, 1fr))`,
+                minHeight: `${Math.max(56, 16 + maxTopLanes * LANE_PITCH)}px`,
+              }}
+            >
+              <div className="flex items-start justify-center px-2 py-3 font-mono text-xs text-muted">
+                全天/跨天
+              </div>
+              {visibleDays.map((ymd) => (
+                <div
+                  key={`bg-${ymd}`}
+                  data-calendar-date={ymd}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (dragOverKey !== `allday-${ymd}`) setDragOverKey(`allday-${ymd}`);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverKey === `allday-${ymd}`) setDragOverKey(null);
+                  }}
+                  onDrop={(e) => handleDrop(e, ymd)}
+                  className={cn(
+                    "border-l border-line transition-colors",
+                    dragOverKey === `allday-${ymd}` &&
+                      "bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]",
+                  )}
+                />
+              ))}
+
+              {placedTopBarTasks.length > 0 ? (
+                <div
+                  className="pointer-events-none absolute inset-y-2 right-0 left-[76px] z-10 grid gap-y-1.5 px-1"
+                  style={{
+                    gridTemplateColumns: `repeat(${visibleDays.length}, minmax(0, 1fr))`,
+                    gridAutoRows: `${BAR_HEIGHT}px`,
+                  }}
+                >
+                  {placedTopBarTasks.map((item) => (
+                    <CalendarTaskBar
+                      key={`top-${item.task.id}`}
+                      item={item}
+                      weekDays={visibleDays}
+                      isResizingThis={resizeState?.taskId === item.task.id}
+                      disableNativeDrag={Boolean(resizeState)}
+                      onSelect={handleSafeSelect}
+                      onToggleDone={onToggleDone}
+                      onStartResize={startEdgeResize}
+                      onDragStart={startTaskDrag}
+                    />
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
+            {/* Hourly timeline */}
+            <div className="divide-y divide-line">
+              {HOURS.map((hour) => (
+                <div
+                  key={hour}
+                  className="grid min-h-[68px]"
+                  style={{
+                    gridTemplateColumns: `76px repeat(${visibleDays.length}, minmax(0, 1fr))`,
+                  }}
+                >
+                  <div className="px-2 py-2 text-right font-mono text-xs text-muted">
+                    {String(hour).padStart(2, "0")}:00
+                  </div>
+                  {visibleDays.map((ymd) => {
+                    const cellKey = `${ymd}-${hour}`;
+                    const timedTasks = effectiveTasks.filter((t) => {
+                      if (t.status === "cancelled") return false;
+                      if (getTaskHour(t) !== hour) return false;
+                      const span = getTaskDateSpan(t);
+                      if (span && span.start !== span.end) return false;
+                      const taskDay =
+                        span?.start || (t.startAt ? toDateOnly(t.startAt) : "");
+                      return taskDay === ymd;
+                    });
+                    return (
+                      <div
+                        key={cellKey}
+                        data-calendar-date={ymd}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          if (dragOverKey !== cellKey) setDragOverKey(cellKey);
+                        }}
+                        onDragLeave={() => {
+                          if (dragOverKey === cellKey) setDragOverKey(null);
+                        }}
+                        onDrop={(e) => handleDrop(e, ymd, hour)}
+                        onClick={() => onQuickCreateForDate(ymd, hour)}
+                        className={cn(
+                          "cursor-pointer space-y-1.5 border-l border-line p-1.5 transition-colors hover:bg-surface-2/40",
+                          dragOverKey === cellKey &&
+                            "bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]",
+                        )}
+                      >
+                        {timedTasks.map((task) => {
+                          const timeStr = formatTimeRange(task);
+                          return (
+                            <div
+                              key={task.id}
+                              draggable={!resizeState}
+                              onDragStart={(e) => {
+                                e.stopPropagation();
+                                e.dataTransfer.setData("text/task-id", task.id);
+                                e.dataTransfer.setData("text/task-origin-date", ymd);
+                              }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleSafeSelect(task);
+                              }}
+                              className={cn(
+                                "rounded-lg border px-2.5 py-1.5 text-[13px] shadow-sm",
+                                task.status === "done"
+                                  ? "border-line bg-surface-2 text-muted line-through"
+                                  : PRIORITY_META[task.priority].pillClass,
+                              )}
+                            >
+                              <p className="truncate font-medium">{task.title}</p>
+                              {timeStr ? (
+                                <p className="font-mono text-xs opacity-80">{timeStr}</p>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CalendarTaskBar({
+  item,
+  weekDays,
+  isResizingThis,
+  disableNativeDrag,
+  onSelect,
+  onToggleDone,
+  onStartResize,
+  onDragStart,
+}: {
+  item: PlacedWeekTask;
+  weekDays: string[];
+  isResizingThis: boolean;
+  disableNativeDrag: boolean;
+  onSelect: (task: TaskItem) => void;
+  onToggleDone: (task: TaskItem) => void;
+  onStartResize: (event: React.PointerEvent, task: TaskItem, edge: "start" | "end") => void;
+  onDragStart: (
+    event: React.DragEvent<HTMLElement>,
+    task: TaskItem,
+    barStartYmd: string,
+    barColSpan: number,
+  ) => void;
+}) {
+  const { task, lane, colStart, colSpan, startsInWeek, endsInWeek } = item;
+  const done = task.status === "done";
+  const timeStr = formatTimeRange(task);
+  const barStartYmd = weekDays[colStart] ?? weekDays[0] ?? "";
+
+  return (
+    <div
+      draggable={!disableNativeDrag}
+      onDragStart={(e) => onDragStart(e, task, barStartYmd, colSpan)}
+      onClick={(e) => {
+        e.stopPropagation();
+        onSelect(task);
+      }}
+      title={`${task.title}${item.spanStart !== item.spanEnd ? `（${item.spanStart} → ${item.spanEnd}）` : ""}`}
+      style={{
+        gridColumn: `${colStart + 1} / span ${colSpan}`,
+        gridRow: lane + 1,
+      }}
+      className={cn(
+        "group/bar pointer-events-auto relative mx-0.5 flex h-[30px] cursor-pointer items-center gap-2 border px-2.5 text-[13px] transition-colors hover:border-line-strong",
+        startsInWeek ? "rounded-l-lg" : "ml-0 rounded-l-none border-l-0",
+        endsInWeek ? "rounded-r-lg" : "mr-0 rounded-r-none border-r-0",
+        done
+          ? "border-line bg-surface-2/85 text-muted line-through"
+          : PRIORITY_META[task.priority].pillClass,
+        isResizingThis && "ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-transparent",
+      )}
+    >
+      {/* Left resize handle */}
+      {startsInWeek ? (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={`拖动修改 ${task.title} 开始日期`}
+          onPointerDown={(e) => onStartResize(e, task, "start")}
+          onClick={(e) => e.stopPropagation()}
+          className="absolute inset-y-0 left-0 z-20 flex w-3 cursor-ew-resize items-center justify-center rounded-l-lg"
+        >
+          <span className="h-4 w-[3px] rounded-full bg-current opacity-0 transition-opacity group-hover/bar:opacity-75" />
+        </div>
+      ) : null}
+
+      {startsInWeek ? (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleDone(task);
+          }}
+          className={cn(
+            "relative z-10 size-3.5 shrink-0 rounded-full border",
+            done ? "border-[var(--apple-green)] bg-[var(--apple-green)]" : "border-current",
+          )}
+          aria-label="切换完成"
+        />
+      ) : null}
+
+      <span className="min-w-0 flex-1 truncate font-medium">
+        {timeStr && startsInWeek ? (
+          <span className="mr-1.5 font-mono text-xs opacity-80">{timeStr.split("–")[0]}</span>
+        ) : null}
+        {startsInWeek ? task.title : `↳ ${task.title}`}
+      </span>
+
+      {task.recurrenceRule && endsInWeek ? (
+        <Repeat className="size-3 shrink-0 opacity-70" />
+      ) : null}
+
+      {/* Right resize handle */}
+      {endsInWeek ? (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={`拖动修改 ${task.title} 截止日期`}
+          onPointerDown={(e) => onStartResize(e, task, "end")}
+          onClick={(e) => e.stopPropagation()}
+          className="absolute inset-y-0 right-0 z-20 flex w-3 cursor-ew-resize items-center justify-center rounded-r-lg"
+        >
+          <span className="h-4 w-[3px] rounded-full bg-current opacity-0 transition-opacity group-hover/bar:opacity-75" />
+        </div>
+      ) : null}
+    </div>
+  );
+}

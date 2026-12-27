@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { SettingsView } from "@/features/settings/settings-view";
+import { listApiTokens } from "@/lib/api-tokens";
 import { PROVIDERS } from "@/providers";
 import { publicSettings } from "@/lib/settings";
 import { MEDIA_TYPES } from "@/lib/media";
@@ -44,11 +45,22 @@ export default async function SettingsPage() {
     .from(schema.linkedAccounts)
     .where(eq(schema.linkedAccounts.provider, "bangumi"))
     .limit(1);
-  const passwordRows = await db
-    .select()
-    .from(schema.settings)
-    .where(eq(schema.settings.key, "security.admin_password_hash"))
-    .limit(1);
+  const [passwordRows, tokens] = await Promise.all([
+    db
+      .select()
+      .from(schema.settings)
+      .where(eq(schema.settings.key, "security.admin_password_hash"))
+      .limit(1),
+    listApiTokens().catch(() => []),
+  ]);
+
+  const serializedTokens = tokens.map((tok) => ({
+    ...tok,
+    lastUsedAt: tok.lastUsedAt ? tok.lastUsedAt.toISOString() : null,
+    expiresAt: tok.expiresAt ? tok.expiresAt.toISOString() : null,
+    revokedAt: tok.revokedAt ? tok.revokedAt.toISOString() : null,
+    createdAt: tok.createdAt.toISOString(),
+  }));
 
   return (
     <SettingsView
@@ -61,6 +73,7 @@ export default async function SettingsPage() {
         bangumi ? { externalUserId: bangumi.externalUserId, displayName: bangumi.displayName } : null
       }
       passwordChanged={Boolean(passwordRows[0])}
+      apiTokens={serializedTokens}
     />
   );
 }

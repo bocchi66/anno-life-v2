@@ -1,10 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { Tooltip as RadixTooltip } from "radix-ui";
-import { cn } from "@/lib/utils";
+import {
+  Tooltip as WensityTooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/wensity/tooltip";
 
-export const TooltipProvider = RadixTooltip.Provider;
+export { TooltipProvider, TooltipContent, TooltipTrigger, WensityTooltip as TooltipRoot };
 
 export function Tooltip({
   children,
@@ -18,20 +22,13 @@ export function Tooltip({
   className?: string;
 }) {
   return (
-    <RadixTooltip.Root delayDuration={250}>
-      <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
-      <RadixTooltip.Portal>
-        <RadixTooltip.Content
-          side={side}
-          sideOffset={6}
-          className={cn(
-            "z-50 rounded-lg border border-line-strong bg-surface px-2.5 py-1.5 text-xs text-ink shadow-lg shadow-black/30",
-            className,
-          )}
-        >
-          {content}
-        </RadixTooltip.Content>
-      </RadixTooltip.Portal>
-    </RadixTooltip.Root>
+    <WensityTooltip>
+      <TooltipTrigger asChild={React.isValidElement(children)}>
+        {children}
+      </TooltipTrigger>
+      <TooltipContent side={side} className={className}>
+        {content}
+      </TooltipContent>
+    </WensityTooltip>
   );
 }

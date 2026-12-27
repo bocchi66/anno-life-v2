@@ -227,10 +227,10 @@ export function LibraryView({
         </div>
         <div className="flex items-center gap-2">
           <Button asChild size="sm" variant="outline">
-            <Link href="/timeline">时间线</Link>
+            <Link href="/archive/timeline">时间线</Link>
           </Button>
           <Button asChild size="sm" variant="accent" className="!text-white">
-            <Link href={`/search?type=${typeOptions[0]?.value ?? section.types[0]}`}>
+            <Link href={`/archive/search?type=${typeOptions[0]?.value ?? section.types[0]}`}>
               <Plus className="size-3.5" />
               添加{section.singular}
             </Link>
@@ -500,7 +500,7 @@ export function LibraryView({
           action={
             <div className="mt-2 flex gap-2">
               <Button asChild size="sm">
-                <Link href={`/search?type=${typeOptions[0]?.value ?? section.types[0]}`}>
+                <Link href={`/archive/search?type=${typeOptions[0]?.value ?? section.types[0]}`}>
                   <Plus className="size-3.5" /> 添加{section.singular}
                 </Link>
               </Button>

@@ -184,7 +184,7 @@ export function SearchView({
     setCandidates(null);
     setIsbnResults([]);
     setSearched(false);
-    router.replace(`/search?type=${SECTIONS[key].types[0]}`, { scroll: false });
+    router.replace(`/archive/search?type=${SECTIONS[key].types[0]}`, { scroll: false });
   }
 
   async function submit(event?: React.FormEvent) {
@@ -211,7 +211,7 @@ export function SearchView({
       return;
     }
 
-    router.replace(`/search?type=${SECTIONS[sectionKey].types[0]}&q=${encodeURIComponent(trimmed)}`, {
+    router.replace(`/archive/search?type=${SECTIONS[sectionKey].types[0]}&q=${encodeURIComponent(trimmed)}`, {
       scroll: false,
     });
     await runSearch(
@@ -241,7 +241,7 @@ export function SearchView({
       });
       toast.success("已加入你的库");
       const section = Object.values(SECTIONS).find((s) => s.types.includes(item.type));
-      router.push(`/${section?.key ?? "games"}/${entry.itemId}`);
+      router.push(`/archive/${section?.key ?? "games"}/${entry.itemId}`);
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "添加失败");
@@ -361,7 +361,7 @@ export function SearchView({
               </>
             )}
           </div>
-          <ManualCreate sectionKey={sectionKey} onCreated={(id) => router.push(`/${sectionKey}/${id}`)} />
+          <ManualCreate sectionKey={sectionKey} onCreated={(id) => router.push(`/archive/${sectionKey}/${id}`)} />
         </div>
       </div>
 

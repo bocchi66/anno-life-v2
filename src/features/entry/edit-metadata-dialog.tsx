@@ -107,7 +107,7 @@ export function EditMetadataDialog({
       toast.success("元数据已保存");
       onOpenChange(false);
       const nextSection = sectionOf(updated.type).key;
-      if (nextSection !== currentSection) router.push(`/${nextSection}/${itemId}`);
+      if (nextSection !== currentSection) router.push(`/archive/${nextSection}/${itemId}`);
       else router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "保存失败");

@@ -3,46 +3,34 @@ import Link from "next/link";
 import {
   ArrowUpRight,
   BookOpen,
+  CalendarCheck2,
   Clapperboard,
+  Coins,
+  Compass,
+  FileText,
+  Flame,
+  FolderKanban,
   Gamepad2,
+  HeartPulse,
+  Package,
   Plus,
+  RotateCcw,
   Sparkles,
-  Star,
-  Timer,
-  TrendingUp,
+  StickyNote,
+  Target,
+  Wallet,
 } from "lucide-react";
 import { Cover } from "@/components/media/cover";
-import { Progress } from "@/components/ui/progress";
-import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { inProgressEntries, sectionCounts } from "@/lib/library";
-import {
-  monthlyCompletions,
-  overviewStats,
-  recentActivity,
-} from "@/lib/stats";
-import { activityStreak } from "@/lib/activity";
-import { SECTIONS, SECTION_ACCENT, type SectionKey } from "@/lib/media";
-import { formatHours, formatRelative } from "@/lib/utils";
-import { entryHref } from "@/features/library/links";
+import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
+import { HomeHabitsCard, HomeMemosCard, HomeTasksCard } from "@/features/dashboard/home-widgets";
+import { getDashboardSnapshot } from "@/lib/dashboard";
+import { SECTIONS, entryDetailHref, type SectionKey } from "@/lib/media";
+import { formatHours } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "总览" };
+export const metadata: Metadata = { title: "今日总览" };
 export const dynamic = "force-dynamic";
-
-const SECTION_ICONS = {
-  games: Gamepad2,
-  movies: Clapperboard,
-  anime: Sparkles,
-  books: BookOpen,
-} as const;
-
-const LOG_LABELS: Record<string, string> = {
-  watch: "观看",
-  episode_watch: "看了一集",
-  read_session: "阅读",
-  status_change: "状态",
-  note: "笔记",
-};
 
 function greeting(hour: number) {
   if (hour < 5) return "夜深了";
@@ -52,383 +40,270 @@ function greeting(hour: number) {
   return "晚上好";
 }
 
-export default async function DashboardPage() {
+export default async function WorkbenchHomePage() {
   const now = new Date();
-  const year = now.getFullYear();
-  const [overview, months, continuing, activity, streak, counts] = await Promise.all([
-    overviewStats(year),
-    monthlyCompletions(year),
-    inProgressEntries(4),
-    recentActivity(8),
-    activityStreak(year),
-    sectionCounts("games"),
-  ]);
+  const snapshot = await getDashboardSnapshot();
+  const {
+    todayYmd,
+    year,
+    openTaskCount,
+    todayTaskCount,
+    tasks,
+    memoCount,
+    memoWeekCount,
+    docCount,
+    memos,
+    availableTags,
+    habits,
+    overview,
+    continuing,
+  } = snapshot;
 
-  const totalEntries = Object.values(overview.totals).reduce((sum, n) => sum + n, 0);
+  const totalArchive = Object.values(overview.totals).reduce((sum, n) => sum + n, 0);
   const completedThisYear = Object.values(overview.completedThisYear).reduce((sum, n) => sum + n, 0);
-  const monthIndex = now.getMonth();
-  const monthCompleted = months[monthIndex]?.total ?? 0;
-  const maxMonth = Math.max(1, ...months.map((m) => m.total));
-  const isEmpty = totalEntries === 0;
-  const inProgressTotal = Object.values(continuing).reduce((sum, list) => sum + list.length, 0);
+  const continuingFlat = (Object.keys(SECTIONS) as SectionKey[])
+    .flatMap((key) => continuing[key].map((entry) => ({ key, ...entry })))
+    .slice(0, 6);
 
   return (
-    <div className="fade-up space-y-12">
-      <header className="relative flex flex-col gap-6 border-b border-line pb-8 sm:flex-row sm:items-end sm:justify-between">
+    <div className="fade-up space-y-10">
+      <header className="flex flex-col gap-5 border-b border-line pb-7 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="eyebrow text-xs tracking-[0.14em]">
-            {now.toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "long" })}
+          <p className="eyebrow">
+            {now.toLocaleDateString("zh-CN", {
+              year: "numeric",
+              month: "long",
+              day: "numeric",
+              weekday: "long",
+            })}
           </p>
           <h1 className="display mt-2 text-4xl leading-[1.08] sm:text-[2.75rem]">
             {greeting(now.getHours())}
             <span className="text-[var(--accent)]">。</span>
           </h1>
-          <p className="mt-3 max-w-lg text-[15px] leading-relaxed text-muted">
-            {isEmpty
-              ? "你的私人档案馆还空着。从一本书、一部电影或一局游戏开始。"
-              : `已收录 ${totalEntries} 个作品，${year} 年完成了 ${completedThisYear} 个，连续记录 ${streak.days} 天。`}
+          <p className="mt-2.5 text-[15px] text-muted">
+            今日待办 {todayTaskCount} 项（共 {openTaskCount} 项未完成）· 本周闪念 {memoWeekCount} 条 · 兴趣档案收录 {totalArchive} 个作品。
           </p>
         </div>
-        <div className="flex items-end gap-6">
-          <div className="text-right">
-            <p className="text-xs text-muted">累计时长</p>
-            <p className="display mt-1 text-3xl leading-none tabular-nums sm:text-[2rem]">{formatHours(overview.totalTimeMin)}</p>
-          </div>
-          <Button asChild variant="accent" size="sm">
-            <Link href="/search">
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild size="sm" variant="outline">
+            <Link href="/tasks">
+              <CalendarCheck2 className="size-3.5" />
+              日历待办
+            </Link>
+          </Button>
+          <Button asChild size="sm" variant="outline">
+            <Link href="/memos">
+              <StickyNote className="size-3.5" />
+              Memos 流
+            </Link>
+          </Button>
+          <Button asChild size="sm" variant="accent">
+            <Link href="/archive/search">
               <Plus className="size-3.5" />
-              添加记录
+              添加兴趣记录
             </Link>
           </Button>
         </div>
       </header>
 
-      {isEmpty ? <Onboarding /> : null}
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <KpiCard label="进行中待办" value={openTaskCount} unit="项" href="/tasks" accent="var(--apple-blue)" />
+        <KpiCard label="Memos & 长文档" value={memoCount + docCount} unit="篇" href="/memos" accent="var(--apple-orange)" />
+        <KpiCard label="兴趣档案收录" value={totalArchive} unit="部" href="/archive" accent="var(--apple-pink)" />
+        <KpiCard label={`${year} 年完成`} value={completedThisYear} unit="部" href="/archive/stats" accent="var(--apple-green)" />
+      </section>
 
-      {!isEmpty ? (
-        <section className="grid grid-cols-2 divide-line rounded-2xl border border-line bg-surface/50 sm:grid-cols-4 sm:divide-x">
-        {(
-          Object.keys(SECTIONS) as SectionKey[]
-        ).map((key) => {
-          const Icon = SECTION_ICONS[key];
-          const section = SECTIONS[key];
-          return (
-            <Link
-              key={key}
-              href={section.href}
-              data-section={key}
-              className="group relative px-5 py-5 transition-colors hover:bg-surface-2/50 first:rounded-l-2xl last:rounded-r-2xl"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-2 text-sm font-medium text-ink-soft">
-                  <Icon className="size-4" style={{ color: SECTION_ACCENT[key] }} />
-                  {section.label}
-                </span>
-                <ArrowUpRight className="size-3.5 text-muted/40 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
-              </div>
-              <p className="display mt-3.5 text-3xl leading-none tabular-nums sm:text-[2.125rem]">
-                {overview.totals[key]}
-              </p>
-              <p className="mt-1.5 text-xs text-muted">
-                本年完成 {overview.completedThisYear[key]}
-              </p>
-            </Link>
-          );
-        })}
-        </section>
-      ) : null}
-
-      {inProgressTotal > 0 ? (
-        <section>
-          <SectionHeading
-            eyebrow="CONTINUE"
-            title="正在继续"
-            aside={`${inProgressTotal} 个未完成`}
-            href="/timeline"
+      <div className="grid gap-8 lg:grid-cols-[1.25fr_1fr]">
+        <div className="space-y-8">
+          <HomeTasksCard
+            initialTasks={tasks}
+            initialOpenCount={openTaskCount}
+            todayYmd={todayYmd}
           />
-          <div className="mt-5 grid gap-x-8 gap-y-6 md:grid-cols-2 xl:grid-cols-4">
-            {(Object.keys(SECTIONS) as SectionKey[]).map((key) => {
-              const list = continuing[key];
-              if (!list.length) return null;
-              return (
-                <div key={key} data-section={key} className="min-w-0">
-                  <div className="flex items-center justify-between border-b border-line pb-2">
-                    <span className="flex items-center gap-2 text-sm font-semibold text-ink">
-                      <span className="size-1.5 rounded-full bg-[var(--section)]" />
-                      {SECTIONS[key].label}
-                    </span>
-                    <Link href={SECTIONS[key].href} className="text-xs text-muted hover:text-ink">
-                      全部 →
+
+          <HomeHabitsCard initialHabits={habits} todayYmd={todayYmd} />
+
+          <section className="surface-card p-5">
+            <div className="flex items-center justify-between border-b border-line pb-3">
+              <div>
+                <p className="eyebrow">ARCHIVE · CONTINUE</p>
+                <h2 className="mt-1 text-lg font-semibold tracking-tight">正在继续</h2>
+              </div>
+              <Link href="/archive" className="text-xs font-medium text-[var(--accent)] hover:underline">
+                打开兴趣档案 →
+              </Link>
+            </div>
+            {continuingFlat.length ? (
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                {continuingFlat.map(({ key, entry, item, videoDetail, bookDetail }) => {
+                  const isGame = key === "games";
+                  const total =
+                    entry.progressTotal ??
+                    videoDetail?.episodesCount ??
+                    bookDetail?.pageCount ??
+                    null;
+                  return (
+                    <Link
+                      key={entry.id}
+                      href={entryDetailHref(key, item.id)}
+                      data-section={key}
+                      className="group flex items-center gap-3 rounded-xl border border-line bg-surface-2/40 p-2.5 transition-colors hover:border-line-strong"
+                    >
+                      <Cover
+                        src={item.coverUrl}
+                        title={item.title}
+                        type={item.type}
+                        className="h-14 w-10 shrink-0 rounded-md"
+                        sizes="40px"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium group-hover:text-[var(--section)]">
+                          {item.title}
+                        </p>
+                        <p className="mt-0.5 font-mono text-xs text-muted">
+                          {isGame
+                            ? formatHours(entry.totalTimeMin)
+                            : `${entry.progress ?? 0}/${total ?? "?"} ${key === "books" ? "页" : "集"}`}
+                        </p>
+                        {!isGame ? (
+                          <Progress value={entry.progress} max={total ?? undefined} className="mt-1.5" />
+                        ) : null}
+                      </div>
                     </Link>
-                  </div>
-                  <ul className="mt-3 space-y-3">
-                    {list.map(({ entry, item, videoDetail, bookDetail }) => {
-                      const isGame = key === "games";
-                      const total =
-                        entry.progressTotal ??
-                        videoDetail?.episodesCount ??
-                        bookDetail?.pageCount ??
-                        null;
-                      return (
-                        <li key={entry.id}>
-                          <Link
-                            href={entryHref(key, item.id)}
-                            className="group flex items-center gap-3 rounded-lg p-1 transition-colors hover:bg-surface-2/60"
-                          >
-                            <Cover
-                              src={item.coverUrl}
-                              title={item.title}
-                              type={item.type}
-                              className="h-14 w-10 shrink-0 rounded-md"
-                              sizes="40px"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-sm font-medium leading-snug group-hover:text-[var(--section)]">
-                                {item.title}
-                              </p>
-                              <p className="mt-0.5 font-mono text-xs text-muted">
-                                {isGame
-                                  ? `累计 ${formatHours(entry.totalTimeMin)}`
-                                  : `${entry.progress ?? 0}/${total ?? "?"} ${
-                                      key === "books" ? "页" : "集"
-                                    }`}
-                              </p>
-                              {!isGame ? (
-                                <Progress value={entry.progress} max={total ?? undefined} className="mt-1.5 h-0.5" />
-                              ) : null}
-                            </div>
-                          </Link>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      ) : null}
-
-      <div className="grid gap-10 lg:grid-cols-[1.35fr_1fr]">
-        <section>
-          <SectionHeading eyebrow={`${year}`} title="这一年的节奏" aside={`本月完成 ${monthCompleted}`} href={`/stats/${year}`} />
-          {completedThisYear > 0 ? (
-            <div className="mt-6 flex items-end gap-2">
-            {months.map((month, index) => (
-              <div key={month.month} className="group relative flex flex-1 flex-col items-center gap-2">
-                <div className="relative flex h-32 w-full items-end">
-                  <div
-                    className="w-full rounded-t-[3px] transition-all duration-500"
-                    style={{
-                      height: `${Math.max(2, Math.round((month.total / maxMonth) * 128))}px`,
-                      background:
-                        index === monthIndex
-                          ? "var(--accent)"
-                          : "color-mix(in srgb, var(--fg) 22%, transparent)",
-                      opacity: index === monthIndex ? 1 : 0.75,
-                    }}
-                    title={`${month.label} · 完成 ${month.total} 个`}
-                  />
-                </div>
-                <span
-                  className={`font-mono text-[11px] tabular-nums ${
-                    index === monthIndex ? "text-accent" : "text-muted/70"
-                  }`}
-                >
-                  {month.month}
-                </span>
+                  );
+                })}
               </div>
-            ))}
-            </div>
-          ) : (
-            <div className="mt-6 flex h-32 items-center justify-center rounded-xl border border-dashed border-line text-xs text-muted">
-              今年还没有完成的记录
-            </div>
-          )}
-          <div className="mt-6 grid grid-cols-3 gap-4 border-t border-line pt-5">
-            <Metric icon={<TrendingUp className="size-3.5" />} label="本年完成" value={completedThisYear} unit="个" />
-            <Metric icon={<Timer className="size-3.5" />} label="累计时长" value={formatHours(overview.totalTimeMin)} />
-            <Metric
-              icon={<Star className="size-3.5" />}
-              label="平均评分"
-              value={overview.averageRating ? overview.averageRating.toFixed(1) : "—"}
-            />
-          </div>
-        </section>
+            ) : (
+              <p className="mt-4 py-6 text-center text-sm text-muted">暂无进行中的作品</p>
+            )}
+          </section>
+        </div>
 
-        <section>
-          <SectionHeading eyebrow="ACTIVITY" title="最近发生" aside={`记录 ${overview.logCount} 次`} href="/timeline" />
-          {activity.length ? (
-            <ul className="mt-5 divide-y divide-line border-y border-line">
-              {activity.map(({ log, item }) => (
-                <li key={log.id} className="flex items-baseline gap-3 py-3">
-                  <span className="w-16 shrink-0 font-mono text-xs tabular-nums text-muted/75">
-                    {formatRelative(log.occurredAt).replace("前", "")}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm">
-                      <span className="text-muted">{LOG_LABELS[log.kind] ?? log.kind} · </span>
-                      <span className="font-medium text-ink">{item.title}</span>
-                    </p>
-                    {log.content ? (
-                      <p className="mt-0.5 truncate text-xs text-muted/85">{log.content}</p>
-                    ) : null}
-                  </div>
-                  {log.durationMin ? (
-                    <span className="font-mono text-xs tabular-nums text-muted">{log.durationMin}m</span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-6 rounded-xl border border-dashed border-line px-5 py-10 text-center text-sm text-muted">
-              还没有活动记录。看完一集、读完一章，这里就会开始生长。
-            </p>
-          )}
-          <div className="mt-4 flex items-center justify-between text-xs text-muted">
-            <span>本年活跃 {streak.days} 天</span>
-            <span>连续最长 {streak.best} 天</span>
-          </div>
-        </section>
+        <div className="space-y-8">
+          <HomeMemosCard initialMemos={memos} availableTags={availableTags} />
+
+          <section className="surface-card p-5">
+            <p className="eyebrow">QUICK LIBRARY</p>
+            <h2 className="mt-1 text-lg font-semibold tracking-tight">兴趣档案板块</h2>
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
+              {(
+                [
+                  ["games", Gamepad2],
+                  ["movies", Clapperboard],
+                  ["anime", Sparkles],
+                  ["books", BookOpen],
+                ] as const
+              ).map(([key, Icon]) => {
+                const section = SECTIONS[key];
+                return (
+                  <Link
+                    key={key}
+                    href={section.href}
+                    data-section={key}
+                    className="group flex items-center gap-3 rounded-xl border border-line bg-surface-2/40 px-3.5 py-3 transition-colors hover:border-line-strong"
+                  >
+                    <Icon className="size-4 shrink-0 text-[var(--section)]" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-ink">{section.label}</p>
+                      <p className="font-mono text-xs text-muted">{overview.totals[key]}</p>
+                    </div>
+                    <ArrowUpRight className="size-3.5 text-muted/40 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+        </div>
       </div>
 
-      {!isEmpty ? (
-        <section>
-          <SectionHeading eyebrow="CURATED" title="片单与精选" aside={`${counts.total} 个游戏`} href="/collections" />
-          <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <Link
-              href="/collections"
-              className="group flex flex-col justify-between rounded-2xl border border-line bg-surface/40 p-5 transition-colors hover:border-line-strong"
-            >
-              <div className="flex items-center justify-between">
-                <Badge variant="gold">Collections</Badge>
-                <ArrowUpRight className="size-4 text-muted/50" />
-              </div>
-              <div className="mt-6">
-                <p className="display text-xl leading-snug">整理你的片单</p>
-                <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
-                  把 {year} 年度最佳、重看清单收进一个集合。
-                </p>
-              </div>
-            </Link>
-            <Link
-              href="/stats"
-              className="group flex flex-col justify-between rounded-2xl border border-line bg-surface/40 p-5 transition-colors hover:border-line-strong"
-            >
-              <div className="flex items-center justify-between">
-                <Badge>Statistics</Badge>
-                <ArrowUpRight className="size-4 text-muted/50" />
-              </div>
-              <div className="mt-6">
-                <p className="display text-xl leading-snug">看看你的偏好</p>
-                <p className="mt-1.5 text-[13px] leading-relaxed text-muted">评分分布、类型偏好、年度报告。</p>
-              </div>
-            </Link>
-            <Link
-              href="/import"
-              className="group flex flex-col justify-between rounded-2xl border border-line bg-surface/40 p-5 transition-colors hover:border-line-strong"
-            >
-              <div className="flex items-center justify-between">
-                <Badge>Import</Badge>
-                <ArrowUpRight className="size-4 text-muted/50" />
-              </div>
-              <div className="mt-6">
-                <p className="display text-xl leading-snug">导入既有收藏</p>
-                <p className="mt-1.5 text-[13px] leading-relaxed text-muted">Steam、Bangumi、Goodreads CSV。</p>
-              </div>
-            </Link>
+      <section>
+        <div className="mb-4 flex items-end justify-between">
+          <div>
+            <p className="eyebrow">LIFE OS · MODULES</p>
+            <h2 className="display mt-1 text-2xl">工作台模块矩阵</h2>
           </div>
-        </section>
-      ) : null}
+          <span className="text-xs text-muted">M1 / M2 / M3 全模块已上线</span>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <ModuleCard href="/tasks" icon={CalendarCheck2} title="日历待办规划" desc="月/周/日历、清单、四象限、看板" badge="M1" active />
+          <ModuleCard href="/memos" icon={StickyNote} title="Memos 闪念流" desc="Markdown 卡片流、热力图与标签树" badge="M1" active />
+          <ModuleCard href="/memos/docs" icon={FileText} title="长文档与知识" desc="底层逻辑、自我认知与里程碑笔记" badge="M1" active />
+          <ModuleCard href="/archive" icon={Compass} title="兴趣档案" desc="游戏、影视、动漫、书籍与年度报告" badge="已整合" active />
+          <ModuleCard href="/goals" icon={Target} title="目标 OKR" desc="专注领域、长期目标与关键结果" badge="M2" active />
+          <ModuleCard href="/projects" icon={FolderKanban} title="我的项目" desc="跨周项目推进与 M1 待办关联" badge="M2" active />
+          <ModuleCard href="/habits" icon={Flame} title="习惯打卡" desc="每日/每周习惯、连续记录与热力图" badge="M2" active />
+          <ModuleCard href="/reviews" icon={RotateCcw} title="周期复盘力" desc="周/月/季/年自动聚合复盘模板" badge="M2" active />
+          <ModuleCard href="/finance" icon={Wallet} title="财务账户" desc="收支账单、预算与微信/支付宝 CSV 导入" badge="M3" active />
+          <ModuleCard href="/assets" icon={Package} title="物品账户" desc="耐用品与订阅清单，日均持有成本核算" badge="M3" active />
+          <ModuleCard href="/health" icon={HeartPulse} title="健康账户" desc="身体指标趋势、动作仓库与训练日志" badge="M3" active />
+          <ModuleCard href="/focus" icon={Coins} title="专注与金币商店" desc="番茄钟专注发币、账本与奖励兑换" badge="M3" active />
+        </div>
+      </section>
     </div>
   );
 }
 
-function SectionHeading({
-  eyebrow,
-  title,
-  aside,
-  href,
-}: {
-  eyebrow: string;
-  title: string;
-  aside?: string;
-  href?: string;
-}) {
-  return (
-    <div className="flex items-end justify-between gap-4">
-      <div>
-        <p className="eyebrow">{eyebrow}</p>
-        <h2 className="display mt-1 text-[1.625rem] leading-tight sm:text-[1.75rem]">{title}</h2>
-      </div>
-      <div className="flex items-center gap-3">
-        {aside ? <span className="font-mono text-xs tabular-nums text-muted">{aside}</span> : null}
-        {href ? (
-          <Link href={href} className="text-xs font-medium text-muted transition-colors hover:text-ink">
-            查看 →
-          </Link>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-function Metric({
-  icon,
+function KpiCard({
   label,
   value,
   unit,
+  href,
+  accent,
 }: {
-  icon: React.ReactNode;
   label: string;
-  value: React.ReactNode;
-  unit?: string;
+  value: number;
+  unit: string;
+  href: string;
+  accent: string;
 }) {
   return (
-    <div>
-      <p className="flex items-center gap-1.5 text-xs text-muted">
-        {icon}
-        {label}
-      </p>
-      <p className="display mt-1.5 text-2xl leading-none tabular-nums sm:text-[1.625rem]">
+    <Link href={href} className="surface-card group p-4 transition-colors hover:border-line-strong">
+      <div className="flex items-center justify-between">
+        <span className="text-xs text-muted">{label}</span>
+        <span className="size-2 rounded-full" style={{ backgroundColor: accent }} />
+      </div>
+      <p className="display mt-2.5 text-3xl leading-none tabular-nums">
         {value}
-        {unit ? <span className="ml-1 font-sans text-xs text-muted">{unit}</span> : null}
+        <span className="ml-1 font-sans text-xs font-normal text-muted">{unit}</span>
       </p>
-    </div>
+    </Link>
   );
 }
 
-function Onboarding() {
-  const items = [
-    { section: "games" as const, icon: Gamepad2, type: "game" },
-    { section: "movies" as const, icon: Clapperboard, type: "movie" },
-    { section: "anime" as const, icon: Sparkles, type: "anime_series" },
-    { section: "books" as const, icon: BookOpen, type: "book" },
-  ];
-  return (
-    <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      {items.map(({ section, icon: Icon, type }) => (
-        <Link
-          key={section}
-          href={`/search?type=${type}`}
-          data-section={section}
-          className="group flex items-center gap-4 rounded-xl border border-line bg-surface/40 p-4 transition-colors hover:border-line-strong"
-        >
-          <span
-            className="grid size-10 place-items-center rounded-full border border-line"
-            style={{ color: SECTION_ACCENT[section] }}
-          >
-            <Icon className="size-4" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">添加{SECTIONS[section].singular}</p>
-            <p className="truncate text-xs text-muted">
-              {section === "games" ? "搜索 Steam / IGDB" : section === "books" ? "ISBN 或书名" : "搜索 TMDB / Bangumi"}
-            </p>
-          </div>
-          <ArrowUpRight className="size-4 shrink-0 text-muted/40 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
-        </Link>
-      ))}
-    </section>
+function ModuleCard({
+  href,
+  icon: Icon,
+  title,
+  desc,
+  badge,
+  active = false,
+}: {
+  href?: string;
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  desc: string;
+  badge: string;
+  active?: boolean;
+  extraIcons?: Array<React.ComponentType<{ className?: string }>>;
+}) {
+  const inner = (
+    <div
+      className={`surface-card flex h-full flex-col justify-between p-4 transition-colors ${
+        active ? "hover:border-line-strong" : "opacity-65"
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <Icon className={`size-4 ${active ? "text-[var(--accent)]" : "text-muted"}`} />
+        <Badge variant={active ? "section" : "outline"}>{badge}</Badge>
+      </div>
+      <div className="mt-4">
+        <p className="text-sm font-semibold text-ink">{title}</p>
+        <p className="mt-1 text-xs leading-relaxed text-muted">{desc}</p>
+      </div>
+    </div>
   );
+
+  return href ? <Link href={href}>{inner}</Link> : inner;
 }

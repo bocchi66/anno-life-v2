@@ -1,6 +1,7 @@
 import { getDb, schema } from "@/db";
 import { fail, handleRouteError, ok, readJson } from "@/lib/api";
 import { createSyncRun, launch, runSteamImport } from "@/jobs/runner";
+import { hasActiveRun } from "@/jobs/scheduler";
 import { getProviderCredentials } from "@/lib/settings";
 import { steamImportSchema } from "@/lib/validation";
 import { eq } from "drizzle-orm";
@@ -23,6 +24,10 @@ export async function POST(request: Request) {
       .limit(1);
     if (!accounts[0] && !creds.steamId) {
       return fail("NOT_LINKED", "请先关联 Steam 账号", 400);
+    }
+
+    if (await hasActiveRun(["steam.import", "steam.sync"])) {
+      return fail("CONFLICT", "已有 Steam 同步任务正在运行，请等待完成", 409);
     }
 
     const run = await createSyncRun("steam.import");

@@ -6,6 +6,8 @@ services:
       POSTGRES_USER: anon
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required in .env}
       POSTGRES_DB: anonlife
+      TZ: ${TZ:-Asia/Shanghai}
+      PGTZ: ${TZ:-Asia/Shanghai}
     volumes:
       - anon_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -27,6 +29,7 @@ services:
       TZ: ${TZ:-Asia/Shanghai}
       NODE_ENV: production
       IMAGE_CACHE_DIR: /data/images
+      UPLOADS_DIR: /data/uploads
       # Optional: outbound proxy for TMDB / Bangumi / Steam.
       HTTPS_PROXY: ${HTTPS_PROXY:-}
       HTTP_PROXY: ${HTTP_PROXY:-}
@@ -35,6 +38,7 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - anon_images:/data/images
+      - anon_uploads:/data/uploads
     # Only the host's local reverse proxy (BaoTa/Nginx) needs this port.
     ports:
       - "127.0.0.1:3100:3100"
@@ -42,3 +46,4 @@ services:
 volumes:
   anon_pgdata:
   anon_images:
+  anon_uploads:

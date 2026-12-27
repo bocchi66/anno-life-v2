@@ -5,6 +5,10 @@ import { getSetting } from "@/lib/settings";
 
 export const SECTION_ORDER: SectionKey[] = ["games", "movies", "anime", "books"];
 
+const APP_TZ = /^[A-Za-z0-9_/+-]+$/.test(process.env.TZ?.trim() ?? "")
+  ? process.env.TZ!.trim()
+  : "Asia/Shanghai";
+
 function typesOf(section: SectionKey) {
   return SECTIONS[section].types;
 }
@@ -57,7 +61,7 @@ export async function overviewStats(year: number): Promise<OverviewStats> {
         entries: count(),
       })
       .from(schema.logs)
-      .where(sql`extract(year from ${schema.logs.occurredAt}) = ${year}`),
+      .where(sql`extract(year from (${schema.logs.occurredAt} AT TIME ZONE ${APP_TZ})) = ${year}`),
     db
       .select({ value: sql<number>`avg(${schema.entries.rating})::float8` })
       .from(schema.entries)
@@ -130,12 +134,12 @@ export async function monthlyActivity(year: number) {
   const db = await getDb();
   const rows = await db
     .select({
-      month: sql<number>`extract(month from ${schema.logs.occurredAt})::int`,
+      month: sql<number>`extract(month from (${schema.logs.occurredAt} AT TIME ZONE ${APP_TZ}))::int`,
       minutes: sql<number>`coalesce(sum(${schema.logs.durationMin}), 0)::int`,
       value: count(),
     })
     .from(schema.logs)
-    .where(sql`extract(year from ${schema.logs.occurredAt}) = ${year}`)
+    .where(sql`extract(year from (${schema.logs.occurredAt} AT TIME ZONE ${APP_TZ})) = ${year}`)
     .groupBy(sql`1`);
 
   return Array.from({ length: 12 }, (_, i) => {
@@ -324,7 +328,7 @@ export async function readingStats(year: number) {
     .where(
       and(
         inArray(schema.items.type, bookTypes),
-        sql`extract(year from ${schema.logs.occurredAt}) = ${year}`,
+        sql`extract(year from (${schema.logs.occurredAt} AT TIME ZONE ${APP_TZ})) = ${year}`,
       ),
     );
 
@@ -353,7 +357,7 @@ export async function activityYearTotals(year: number): Promise<{ count: number;
       minutes: sql<number>`coalesce(sum(${schema.logs.durationMin}), 0)::int`,
     })
     .from(schema.logs)
-    .where(sql`extract(year from ${schema.logs.occurredAt}) = ${year}`);
+    .where(sql`extract(year from (${schema.logs.occurredAt} AT TIME ZONE ${APP_TZ})) = ${year}`);
   return { count: Number(rows[0]?.count ?? 0), minutes: rows[0]?.minutes ?? 0 };
 }
 
@@ -361,12 +365,12 @@ export async function activityHeatmap(year: number): Promise<HeatmapDay[]> {
   const db = await getDb();
   const rows = await db
     .select({
-      date: sql<string>`to_char(${schema.logs.occurredAt}, 'YYYY-MM-DD')`,
+      date: sql<string>`to_char(${schema.logs.occurredAt} AT TIME ZONE ${APP_TZ}, 'YYYY-MM-DD')`,
       count: count(),
       minutes: sql<number>`coalesce(sum(${schema.logs.durationMin}), 0)::int`,
     })
     .from(schema.logs)
-    .where(sql`extract(year from ${schema.logs.occurredAt}) = ${year}`)
+    .where(sql`extract(year from (${schema.logs.occurredAt} AT TIME ZONE ${APP_TZ})) = ${year}`)
     .groupBy(sql`1`)
     .orderBy(sql`1`);
   return rows.map((r) => ({ date: r.date, count: Number(r.count), minutes: r.minutes }));
@@ -390,7 +394,7 @@ export async function topRated(year: number, limit = 8) {
     .where(
       and(
         isNotNull(schema.entries.rating),
-        sql`extract(year from coalesce(${schema.entries.finishedAt}, ${schema.entries.updatedAt})) = ${year}`,
+        sql`extract(year from coalesce(${schema.entries.finishedAt}, (${schema.entries.updatedAt} AT TIME ZONE ${APP_TZ})::date)) = ${year}`,
       ),
     )
     .orderBy(desc(schema.entries.rating))

@@ -11,6 +11,19 @@ const BASE = process.env.BASE_URL ?? "http://127.0.0.1:3100";
 const PASSWORD = process.env.ADMIN_PASSWORD ?? "anonlife";
 const executablePath = process.env.BROWSER_PATH;
 
+try {
+  const health = await fetch(`${BASE}/api/health`, { signal: AbortSignal.timeout(3000) });
+  if (!health.ok) {
+    throw new Error(`HTTP ${health.status}`);
+  }
+} catch (err) {
+  const reason = err instanceof Error ? err.message : String(err);
+  console.error(
+    `✗ 无法连接到 ${BASE} (${reason})\n请先在另一个终端启动服务（\`pnpm dev\` 或 \`pnpm build && pnpm start\`），或通过 BASE_URL 指定运行中的地址后再执行 \`pnpm smoke\`。`,
+  );
+  process.exit(1);
+}
+
 const browser = await chromium.launch(
   executablePath ? { executablePath, headless: true } : { channel: "msedge", headless: true },
 );
@@ -39,16 +52,28 @@ await page.waitForURL((url) => url.pathname === "/", { timeout: 20000 });
 
 for (const path of [
   "/",
-  "/games",
-  "/movies",
-  "/anime",
-  "/books",
-  "/search",
-  "/timeline",
-  "/stats",
-  `/stats/${new Date().getFullYear()}`,
-  "/collections",
-  "/import",
+  "/tasks",
+  "/memos",
+  "/memos/docs",
+  "/goals",
+  "/projects",
+  "/habits",
+  "/reviews",
+  "/finance",
+  "/assets",
+  "/health",
+  "/focus",
+  "/archive",
+  "/archive/games",
+  "/archive/movies",
+  "/archive/anime",
+  "/archive/books",
+  "/archive/search",
+  "/archive/timeline",
+  "/archive/stats",
+  `/archive/stats/${new Date().getFullYear()}`,
+  "/archive/collections",
+  "/archive/import",
   "/settings",
 ]) {
   await visit(path);
@@ -58,8 +83,8 @@ const library = await (await context.request.get(`${BASE}/api/entries?pageSize=1
 if (!library.data?.[0]?.item?.id) {
   failures.push("library is empty — run `pnpm seed` for a demo library");
 } else {
-  const section = library.data[0].item.type === "game" ? "games" : library.data[0].item.type === "book" ? "books" : library.data[0].item.type.startsWith("anime") ? "anime" : "movies";
-  await visit(`/${section}/${library.data[0].item.id}`);
+  const section = library.data[0].item.type === "game" ? "games" : ["book", "light_novel", "essay", "knowledge", "comic"].includes(library.data[0].item.type) ? "books" : library.data[0].item.type.startsWith("anime") ? "anime" : "movies";
+  await visit(`/archive/${section}/${library.data[0].item.id}`);
 }
 
 if (errors.length) failures.push(`page errors: ${errors.slice(0, 3).join(" | ")}`);

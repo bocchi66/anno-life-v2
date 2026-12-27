@@ -22,7 +22,7 @@ export const SECTIONS: Record<SectionKey, SectionConfig> = {
     key: "games",
     label: "游戏",
     singular: "游戏",
-    href: "/games",
+    href: "/archive/games",
     types: ["game"],
     statuses: ["planned", "in_progress", "long_term", "completed", "dropped"],
     statusLabels: {
@@ -40,7 +40,7 @@ export const SECTIONS: Record<SectionKey, SectionConfig> = {
     key: "movies",
     label: "影视",
     singular: "影视",
-    href: "/movies",
+    href: "/archive/movies",
     types: ["movie", "tv", "documentary"],
     statuses: VIDEO_STATUS,
     statusLabels: {
@@ -58,7 +58,7 @@ export const SECTIONS: Record<SectionKey, SectionConfig> = {
     key: "anime",
     label: "动漫",
     singular: "动漫",
-    href: "/anime",
+    href: "/archive/anime",
     types: ["anime_series", "anime_movie"],
     statuses: VIDEO_STATUS,
     statusLabels: {
@@ -76,7 +76,7 @@ export const SECTIONS: Record<SectionKey, SectionConfig> = {
     key: "books",
     label: "书籍",
     singular: "书籍",
-    href: "/books",
+    href: "/archive/books",
     types: ["book", "light_novel", "essay", "knowledge", "comic"],
     statuses: VIDEO_STATUS,
     statusLabels: {
@@ -125,7 +125,10 @@ export function sectionOf(type: MediaType): SectionConfig {
 }
 
 export function sectionForRoute(route: string): SectionConfig | undefined {
-  return (SECTION_LIST as SectionConfig[]).find((s) => s.href === `/${route}`);
+  const normalized = route.replace(/^\/archive/, "").replace(/^\//, "");
+  return (SECTION_LIST as SectionConfig[]).find(
+    (s) => s.key === normalized || s.href === route || s.href === `/archive/${normalized}`,
+  );
 }
 
 export const MEDIA_TYPES: MediaType[] = [
@@ -189,5 +192,5 @@ export function ratingStars(rating?: string | number | null): string {
 }
 
 export function entryDetailHref(section: SectionKey, id: string) {
-  return `/${section}/${id}`;
+  return `/archive/${section}/${id}`;
 }

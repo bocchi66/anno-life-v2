@@ -1,19 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mockDb, mockFetchJson, mockGetCreds, insertedItems, insertedVideos, insertedEntries, syncRunUpdates } =
-  vi.hoisted(() => ({
-    mockDb: {
+  vi.hoisted(() => {
+    const dbObj = {
       select: vi.fn(),
       insert: vi.fn(),
       update: vi.fn(),
-    },
-    mockFetchJson: vi.fn(),
-    mockGetCreds: vi.fn(),
-    insertedItems: [] as Array<Record<string, unknown>>,
-    insertedVideos: [] as Array<Record<string, unknown>>,
-    insertedEntries: [] as Array<Record<string, unknown>>,
-    syncRunUpdates: [] as Array<Record<string, unknown>>,
-  }));
+      transaction: vi.fn(),
+    };
+    dbObj.transaction.mockImplementation(async (cb: (tx: typeof dbObj) => Promise<unknown>) =>
+      cb(dbObj),
+    );
+    return {
+      mockDb: dbObj,
+      mockFetchJson: vi.fn(),
+      mockGetCreds: vi.fn(),
+      insertedItems: [] as Array<Record<string, unknown>>,
+      insertedVideos: [] as Array<Record<string, unknown>>,
+      insertedEntries: [] as Array<Record<string, unknown>>,
+      syncRunUpdates: [] as Array<Record<string, unknown>>,
+    };
+  });
 
 vi.mock("@/db", () => ({
   getDb: vi.fn(async () => mockDb),

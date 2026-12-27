@@ -36,6 +36,34 @@
       "when": 1796632000000,
       "tag": "0004_light_novel",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798300000000,
+      "tag": "0005_workbench_m1",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798310000000,
+      "tag": "0006_task_start_date",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798320000000,
+      "tag": "0007_workbench_m2",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798330000000,
+      "tag": "0008_workbench_m3",
+      "breakpoints": true
     }
   ]
 }

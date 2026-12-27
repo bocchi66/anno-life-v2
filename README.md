@@ -1,24 +1,24 @@
 # Anon Life
 
-> 自托管、仅供本人使用的兴趣档案应用。游戏、影视、动漫、书籍/漫画，收进同一座私人图书馆。
+> 自托管、仅供本人使用的个人工作台（LifeOS）与兴趣档案应用。将日历待办、备忘笔记、目标习惯与复盘、财务物品健康与专注游戏化，以及游戏 / 影视 / 动漫 / 书籍私人图书馆收进同一套个人系统。
 
 ---
 
 ## 它是什么
 
-Anon Life 是一个单用户的全栈 Web 应用：
+Anon Life 是一个单用户的全栈 Web 应用，没有注册、没有社交、没有多用户维度：
 
-- **统一数据模型**：作品（Item）+ 我的记录（Entry）+ 日志（Log）三层结构，四个板块共用。
-- **少手动输入**：Steam / TMDB / Bangumi / IGDB / Google Books / Open Library 等数据源适配器，带限流、重试与响应缓存。
-- **记录过程**：影视 / 动漫逐集打卡、书籍/漫画阅读计时与笔记、Steam 时长同步。
-- **回顾与统计**：月度节奏、评分分布、类型偏好、热力图、年度报告（可打印为 PDF）。
-- **数据自主**：全量 JSON 备份、CSV 导出，SQLite 式的零配置嵌入式数据库或自己的 PostgreSQL。
-
-没有注册、没有社交、没有用户维度。
+- **工作台总览 & `⌘K` 全局命令面板**：统一 12 模块矩阵、今日聚焦看板与跨模块实时检索（任务、备忘录、长文档、目标、项目、习惯、财务、物品、奖品与兴趣条目）。
+- **行动与知识（M1）**：Notion 风格日程待办（月 / 周 / 日视图、多日跨度、边缘拖拽调整起止日期、单格溢出就地自适应展开）、列表 / 看板 / 回收站与重复任务 / 子任务；Memos 碎片流（Markdown、标签、双向关联、图片附件）与长文档工作区；Personal API Tokens（`anon_pat_*`）与 `/api/v1/*` 外部写入接口。
+- **长期成长（M2）**：专注领域与 OKR 目标 / 关键结果拆解、项目管理与任务联动、习惯打卡与连续天数 / 热力图、周 / 月 / 季 / 年度周期复盘（支持自动汇总周期统计数据）。
+- **生活管理与游戏化（M3）**：财务收支记账与月度预算（支持微信 / 支付宝账单 CSV 导入与自动去重、12 个月收支趋势）、长短期物品折旧与日均成本、身体指标与运动日志（内置 12 项预设动作）、番茄专注计时 + 金币账本 + 个人奖励商店。
+- **兴趣档案（`/archive/*`）**：作品（Item）+ 我的记录（Entry）+ 日志（Log）三层统一模型；Steam / TMDB / Bangumi / IGDB / Google Books / Open Library 多源适配器（带限流、重试与响应缓存）；逐集打卡、阅读计时、年度报告（可打印 PDF）、分库或全量 JSON / CSV 导出。
 
 ---
 
 ## 界面
+
+> 以下为兴趣档案界面示例，工作台全站（含 M1–M3 所有模块）均支持浅色 / 深色主题自动跟随。
 
 **总览** · 在玩/在看/在读、年度节奏、最近活动
 
@@ -49,22 +49,20 @@ Anon Life 是一个单用户的全栈 Web 应用：
 | 层 | 选型 |
 | --- | --- |
 | 全栈框架 | Next.js 15（App Router）+ TypeScript |
-| UI | Tailwind CSS v4 + [affectUI](https://www.affectui.com)（Button / Badge / Select）+ Radix UI + lucide-react |
+| UI | Tailwind CSS v4 + Wensity UI（`@base-ui/react` + `motion`，MIT）+ lucide-react |
 | 数据 | Drizzle ORM + PostgreSQL 16 / **PGlite**（嵌入式 Postgres，默认） |
 | 图表 | Recharts |
-| 认证 | 单管理员密码 + HMAC 签名 Cookie（scrypt 哈希，AES-256-GCM 加密 API Key） |
-| 后台任务 | 进程内任务队列 + 每小时调度器（替代 pg-boss，见下方说明） |
-| 测试 | Vitest（单元）+ Playwright Core（浏览器冒烟） |
+| 认证 | 单管理员密码 + HMAC 签名 Cookie（scrypt 哈希、`session_version` 即时吊销旧会话、AES-256-GCM 加密 API Key）+ 作用域受控 Personal API Token（`anon_pat_*`） |
+| 后台任务 | 进程内任务队列 + 每小时调度器 |
+| 测试 | Vitest（单元与集成，31 个测试文件 / 129 项用例）+ Playwright Core（25 路由端到端冒烟） |
 
 ### 组件库
 
-界面组件使用 [affectUI](https://www.affectui.com/docs)（MIT，单文件 React 组件，无额外依赖）。
+界面基础组件采用 Wensity UI 免费组件体系（基于 `@base-ui/react` 与 `motion`，MIT 协议）：
 
-- `src/components/affectui/` 存放上游组件源码；`button.tsx` 额外支持 `asChild`（用于把按钮渲染成链接）。
-- `src/components/ui/button.tsx`、`badge.tsx`、`select.tsx` 是项目适配层：保留原有 `variant` / `size` / `asChild` 等 API（Select 使用 affectUI 的 `options` API），内部渲染 affectUI 组件，因此业务页面无需关心组件库的底层实现。
-- 所有原生 `<select>` 已替换为 affectUI Select：支持键盘导航、输入首字母跳转、选中高亮与浮层定位。
-- 主题通过 `globals.css` 中的 `--aui-*` 变量桥接到项目色板，深浅色自动跟随。
-- 新增组件时，把 `https://www.affectui.com/r/<name>.json` 里的 `files[0].content` 写入 `src/components/affectui/<name>.tsx`，再按需在 `ui/` 中加适配层。
+- `src/components/wensity/` 存放 Wensity UI 组件源码，包含 Button、Badge、Input、Label、Select、Dialog、Sheet、Popover、DropdownMenu、Tabs、Switch、Progress、Tooltip、Skeleton。
+- `src/components/ui/` 为项目统一适配层：保留业务侧语义属性（如 Button `variant="danger"`、Select `options` / `onValueChange`），业务页面无需耦合底层实现。
+- 主题色板在 `src/app/globals.css` 中基于 Apple HIG 语义变量配置，自动跟随系统与切换的浅色 / 深色主题。
 
 ---
 
@@ -78,9 +76,9 @@ pnpm dev            # http://localhost:3100
 首次打开会跳转到 `/login`，默认密码是 **`anonlife`**，登录后请在「设置 → 安全」中修改。
 
 **零配置数据库**：默认使用 PGlite，数据保存在 `./.data/pglite`，无需安装 PostgreSQL。
-第一次启动时会自动执行 `drizzle/` 下的 SQL 迁移。
+第一次启动时会自动执行 `drizzle/` 下的幂等手写 SQL 迁移。
 
-想要一份演示数据（23 个作品、日志、片单，封面来自真实数据源）：
+想要一份兴趣档案演示数据（23 个作品、日志、片单，封面来自真实数据源）：
 
 ```bash
 pnpm seed            # 仅在库为空时写入
@@ -98,7 +96,7 @@ DATABASE_URL=postgres://anon:anon@localhost:5432/anonlife
 SESSION_SECRET=<随机字符串>
 ```
 
-启动时会自动迁移；也可以 `pnpm db:generate` / `pnpm db:push` 管理 schema。
+启动时会自动执行 `drizzle/` 下的 SQL 迁移；Schema 变更通过新增 `drizzle/` 下的幂等手写 SQL 迁移维护并自动生效。
 
 ### Docker Compose
 
@@ -108,18 +106,19 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-应用只监听 `127.0.0.1:3100`，由服务器的 Nginx / 宝塔反向代理对外提供 HTTPS；Postgres 数据持久化在 `anon_pgdata` 卷中。完整步骤见下方 [部署到服务器（Docker + 宝塔面板）](#部署到服务器docker--宝塔面板)。
+应用只监听 `127.0.0.1:3100`，由服务器的 Nginx / 宝塔反向代理对外提供 HTTPS；PostgreSQL 数据持久化在 `anon_pgdata` 卷中，封面缓存与上传附件分别持久化在 `anon_images` 和 `anon_uploads` 卷中。完整步骤见下方 [部署到服务器（Docker + 宝塔面板）](#部署到服务器docker--宝塔面板)。
 
-### 服务端缓存
+### 服务端缓存与存储
 
-- 搜索结果与条目详情由服务端请求 TMDB / Bangumi 等 Provider，并写入 `provider_cache` 表；搜索缓存 24 小时、详情缓存 7 天，Provider 临时故障时会回退到旧缓存。
-- 封面、剧照与头像通过 `/api/image` 由服务器下载并缓存到 `IMAGE_CACHE_DIR`（Docker 为 `anon_images` 卷），浏览器只访问本站路径，因此设备本身不需要能打开 Bangumi / TMDB 的图片 CDN。
+- **Provider 缓存**：搜索结果与条目详情由服务端请求 TMDB / Bangumi 等数据源并写入 `provider_cache` 表；搜索缓存 24 小时、详情缓存 7 天，数据源临时故障时会回退到旧缓存。
+- **封面镜像缓存**：封面、剧照与头像通过 `/api/image` 由服务器下载并缓存到 `IMAGE_CACHE_DIR`（本地默认 `.data/image-cache`，Docker 为 `anon_images` 卷），浏览器只访问本站路径。
+- **工作台附件存储**：Memos 与长文档上传的图片附件保存在 `UPLOADS_DIR`（本地默认 `.data/uploads`，Docker 为 `anon_uploads` 卷），统一通过鉴权接口 `/api/uploads/:id` 访问（支持浏览器会话及 `read` 权限的 Personal API Token），删除备忘录或长文档时会自动清理已无引用的孤立附件。
 
 ---
 
 ## 配置
 
-所有 API Key 也可以在应用内「设置」页填写，保存时使用 AES-256-GCM 加密入库；环境变量仅作为兜底。
+所有数据源 API Key 也可以在应用内「设置 → 数据源」填写，保存时使用 AES-256-GCM 加密入库；环境变量仅作为兜底。
 
 | 变量 | 用途 |
 | --- | --- |
@@ -132,8 +131,11 @@ docker compose up -d --build
 | `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET` | IGDB 非 Steam 游戏 |
 | `GOOGLE_BOOKS_API_KEY` | 可选，提高书籍检索配额 |
 | `BANGUMI_USER_AGENT` | Bangumi 强制要求自定义 UA |
-| `IMAGE_CACHE_DIR` | 服务端封面缓存目录（Docker 默认 `/data/images`） |
-| `IMAGE_STORAGE_DIR` | 旧版兼容变量（实际服务端缓存目录请使用 `IMAGE_CACHE_DIR`） |
+| `IMAGE_CACHE_DIR` | 服务端封面缓存目录（本地默认 `.data/image-cache`，Docker 默认 `/data/images`） |
+| `UPLOADS_DIR` | 工作台上传图片附件目录（本地默认 `.data/uploads`，Docker 默认 `/data/uploads`） |
+| `PGLITE_DATA_DIR` | 本地嵌入式 PGlite 数据目录（默认 `.data/pglite`） |
+| `IMAGE_STORAGE_DIR` | 旧版兼容变量（实际服务端封面缓存请使用 `IMAGE_CACHE_DIR`） |
+| `TZ` | 应用与数据库时区（默认 `Asia/Shanghai`，Docker Compose 同步注入 `app` 与 `db` 的 `TZ`/`PGTZ`） |
 | `ANON_DISABLE_SCHEDULER` | 设为 `1` 关闭后台调度器 |
 | `HTTPS_PROXY` / `HTTP_PROXY` | 可选：服务器无法直连 TMDB / Bangumi 时配置出站代理 |
 
@@ -148,24 +150,46 @@ docker compose up -d --build
 
 ## 功能地图
 
+### 工作台路由
+
 | 路由 | 说明 |
 | --- | --- |
-| `/` | 总览：在玩/在看/在读、月度节奏、最近活动 |
-| `/games` `/movies` `/anime` `/books` | 库视图：搜索、状态/年份/类型/评分筛选（游戏含待玩/在玩/长期玩/已通关/弃坑；影视、动漫额外支持国家筛选）、7 种排序、网格/列表、多选批量操作 |
-| `/[section]/[id]` | 详情：封面头部、三点菜单（编辑元数据 / 刷新元数据 / 删除条目）、同步/删除、评分、进度、开始/完成日期（「不记得完成日期」复选框）、笔记、逐集打卡、阅读计时、日志、Markdown 长评、演职员、外链 |
-| `/search` | 统一搜索：跨源合并去重、链接/ISBN 识别、手动创建、书籍扫码；影视合并电影/剧集/纪录片，动漫合并剧集/剧场版（支持勾选 TMDB / Bangumi，默认 TMDB），书籍合并小说/轻小说/散文/知识/漫画 |
-| `/timeline` | 活动时间线 + 年度热力图 |
-| `/stats` · `/stats/[year]` | 统计仪表盘、年度报告（打印 / 另存 PDF） |
-| `/collections` | 自定义片单 |
-| `/import` | Steam / Bangumi / CSV 导入与任务进度 |
-| `/settings` | 数据源（折叠卡片与明文/复制/清除）、已关联账号（支持解除关联）、同步策略、阅读目标、主题、密码、分库/全量导出 |
+| `/` | 工作台总览：12 模块状态矩阵、今日待办、重点目标与最近动态 |
+| `/tasks` | 日程待办：月 / 周 / 日日历（跨天任务、边缘拖拽改期、溢出就地展开）、列表、看板、回收站、重复任务与子任务 |
+| `/memos` | Memos 笔记：标签与日期热力筛选、Markdown 编辑器、图片附件、双向关联与归档 |
+| `/memos/docs` | 长文档工作区：文档目录、自动防抖保存与离线保护、附件上传 |
+| `/goals` | 目标 OKR：专注领域管理、年度 / 季度目标与关键结果（KR）进度追踪 |
+| `/projects` | 我的项目：项目状态流转、里程碑进度与关联任务 |
+| `/habits` | 习惯打卡：每日 / 每周习惯打卡、连续天数统计与热力记录 |
+| `/reviews` | 周期复盘：周 / 月 / 季 / 年度复盘，支持一键汇总对应周期真实业务数据 |
+| `/finance` | 财务账户：收支流水、分类与月度预算告警、12 个月收支趋势、微信 / 支付宝 CSV 账单导入与去重 |
+| `/assets` | 物品账户：短期 / 长期物品台账、持有天数与日均使用成本折旧核算 |
+| `/health` | 健康账户：体重 / 体脂 / 心率等身体指标曲线、内置 12 项预设动作与训练日志 |
+| `/focus` | 专注与金币商店：番茄专注计时器、金币收支账本、自定义奖励兑换与库存扣减 |
+| `/settings` | 系统设置：数据源配置、已关联账号、Personal API Token 管理、同步策略、主题、密码安全、分库 / 全量导出 |
 
-### 数据导入
+### 兴趣档案路由
 
-- **Steam**：填写 SteamID64 / 主页链接 / 自定义 ID → 解析 → 全量导入 → 每日自动同步时长。批量导入只写入名称、AppID 与封面，避免 `appdetails` 严格限流；条目页可单独「刷新元数据」。
+| 路由 | 说明 |
+| --- | --- |
+| `/archive` | 兴趣档案总览：在玩 / 在看 / 在读、年度节奏与最近活动 |
+| `/archive/games` `/archive/movies` `/archive/anime` `/archive/books` | 库视图：搜索、状态 / 年份 / 类型 / 评分 / 国家筛选、7 种排序、网格 / 列表、多选批量操作 |
+| `/archive/[section]/[id]` | 详情页：封面头部、编辑 / 刷新元数据、同步、评分、进度、日期、逐集打卡、阅读计时、日志与 Markdown 长评 |
+| `/archive/search` | 统一搜索：跨源合并去重、链接 / ISBN 识别、手动创建、书籍扫码 |
+| `/archive/timeline` | 活动时间线与年度热力图 |
+| `/archive/stats` · `/archive/stats/[year]` | 统计仪表盘与年度报告（支持打印 / 另存 PDF） |
+| `/archive/collections` | 自定义片单与合集 |
+| `/archive/import` | Steam / Bangumi / 档案 CSV 导入中心与任务进度 |
+
+> 兼容重定向：原有的 `/games`、`/movies`、`/anime`、`/books`、`/search`、`/timeline`、`/stats`、`/collections`、`/import` 访问时会自动重定向到对应的 `/archive/*` 路由。
+
+### 数据导入与导出
+
+- **Steam**：填写 SteamID64 / 主页链接 / 自定义 ID → 解析 → 全量导入 → 每日自动同步时长。批量导入仅写入名称、AppID 与封面，避免 `appdetails` 严格限流；条目页可单独「刷新元数据」，同步会保留手动平台与更高的手动时长。
 - **Bangumi**：按用户名导入动画收藏（评分、进度、状态）。
-- **CSV**：Anon Life 自身格式、Goodreads 导出、通用模板（`title,type,year,status,rating`）。
-- **导出**：支持导出全部数据或单独导出某个库（游戏 / 影视 / 动漫 / 书籍）；JSON 包含相关表（不含密钥），CSV 是扁平化条目表。
+- **兴趣档案 CSV**：支持 Anon Life 格式、Goodreads 导出与通用模板（`title,type,year,status,rating`）。
+- **财务账单 CSV**：在 `/finance` 支持上传微信支付（UTF-8）与支付宝（GB18030 / UTF-8）原始账单 CSV，自动解析交易时间、收支方向、退款标记并基于指纹去重。
+- **导出**：在 `/settings` 支持导出全量工作台 / 档案数据或按板块导出（`games` / `movies` / `anime` / `books`）；JSON 不含加密密钥，CSV 为扁平化条目表。
 
 ---
 
@@ -174,65 +198,82 @@ docker compose up -d --build
 ```
 src/
 ├─ app/
-│  ├─ (main)/…              # 登录后的页面（layout 统一鉴权 + 侧边栏）
-│  ├─ login/                # 登录
-│  └─ api/                  # Route Handlers（REST）
-├─ components/              # UI 原子组件（affectui/ 上游组件 + ui/ 适配层）、封面、评分、状态、图表
-├─ features/                # library / entry / search / stats / import / settings
-├─ providers/               # 数据源适配层：types、http、cache、rate-limit、七个 Provider
-├─ db/                      # Drizzle schema 与双驱动客户端
-├─ jobs/                    # 进程内任务、调度器
-└─ lib/                     # session、密码、设置、统计、CSV、校验
-drizzle/                    # SQL 迁移
-scripts/                    # seed / hash-password / smoke
+│  ├─ (main)/
+│  │  ├─ page.tsx                  # 工作台总览
+│  │  ├─ tasks/ memos/             # M1：日程待办、Memos 与长文档 (/memos/docs)
+│  │  ├─ goals/ projects/ habits/ reviews/   # M2：OKR、项目、习惯、复盘
+│  │  ├─ finance/ assets/ health/ focus/     # M3：财务、物品、健康、专注与商店
+│  │  ├─ archive/                  # 兴趣档案（总览、四库、搜索、时间线、统计、片单、导入）
+│  │  └─ settings/                 # 设置与 API Token 管理
+│  ├─ login/                       # 登录
+│  └─ api/                         # Route Handlers（含 /api/v1/* 与 /api/wellness/*）
+├─ components/
+│  ├─ wensity/                     # Wensity UI 基础组件源码
+│  ├─ ui/                          # 项目适配层
+│  ├─ media/                       # 封面、评分、状态等档案组件
+│  ├─ app-shell.tsx                # 统一导航侧栏与移动抽屉
+│  └─ command-palette.tsx          # ⌘K 全局命令面板
+├─ features/                       # assets / auth / collections / dashboard / entry / finance /
+│                                  # focus / goals / habits / health / import / library /
+│                                  # memos / reviews / search / settings / stats / tasks
+├─ providers/                      # 数据源适配层：Steam / IGDB / TMDB / Bangumi / Google Books / Open Library / AniList
+├─ db/                             # Drizzle schema 与双驱动客户端（PGlite / PostgreSQL）
+├─ jobs/                           # 进程内任务、每小时同步调度器
+└─ lib/                            # 会话版本与密码、API Token、各模块业务逻辑与校验
+docs/                              # M1–M3 设计文档（workbench-m1~m3-design.md）与界面截图
+drizzle/                           # 幂等 SQL 迁移（0001 ~ 0008）
+scripts/                           # seed / hash-password / smoke
 ```
 
 ---
 
-## API
+## API 概览
 
-所有接口都要求会话（`middleware.ts` 统一校验）。成功格式 `{ data, error: null, meta }`，失败 `{ data: null, error: { code, message } }`。
+浏览器端接口均通过 `src/middleware.ts` 校验会话，成功返回 `{ data, error: null, meta }`，失败返回 `{ data: null, error: { code, message } }`。`GET /api/health` 为公开容器健康检查，健康管理模块业务接口统一位于 `/api/wellness/*`；`/api/v1/*` 与 `GET /api/uploads/:id` 支持使用 Personal API Token（`Authorization: Bearer anon_pat_...`）鉴权。
 
-```
-GET    /api/health                      GET    /api/image?url=
-POST   /api/auth/login                  POST   /api/auth/logout
-GET    /api/entries                     POST   /api/entries
-POST   /api/entries/bulk                批量删除 / 修改状态 / 收藏 / 刷新元数据
-GET    /api/entries/:id                 PATCH  /api/entries/:id      DELETE /api/entries/:id
-POST   /api/entries/:id/logs            POST   /api/entries/:id/reviews
-PATCH  /api/logs/:id                    DELETE /api/logs/:id
-PATCH  /api/reviews/:id                 DELETE /api/reviews/:id
-GET    /api/search?q=&types=&providers= 兼容 type= 参数
-GET    /api/lookup?url=                 GET    /api/lookup/isbn/:isbn
-POST   /api/items                       GET/PATCH /api/items/:id
-POST   /api/items/:id/refresh           POST   /api/items/:id/link
-POST   /api/accounts/steam              DELETE /api/accounts/:provider
-POST   /api/import/steam                POST   /api/import/bangumi
-POST   /api/import/csv
-GET    /api/sync-runs                   GET    /api/sync-runs/:id
-GET    /api/stats/overview              GET    /api/stats/timeseries
-GET    /api/stats/report
-GET    /api/export?format=json|csv&section=all|games|movies|anime|books
-GET    /api/collections                 POST   /api/collections
-PATCH  /api/collections/:id             DELETE /api/collections/:id
-GET    /api/settings                    PATCH  /api/settings
-POST   /api/settings/password
-```
+- **基础、认证与系统**
+  - `GET /api/health`、`GET /api/image?url=`
+  - `POST /api/auth/login`、`POST /api/auth/logout`
+  - `GET /api/dashboard`、`GET /api/workbench/search`
+  - `GET/PATCH /api/settings`、`POST /api/settings/password`
+  - `GET/POST /api/settings/tokens`、`DELETE /api/settings/tokens/:id`
+  - `GET /api/export?format=json|csv&section=all|games|movies|anime|books`
+- **工作台（M1–M3）**
+  - `GET/POST /api/tasks`、`GET/PATCH/DELETE /api/tasks/:id`、`POST/PATCH/DELETE /api/tasks/:id/subtasks(/:subtaskId)`
+  - `GET/POST /api/memos`、`GET/PATCH/DELETE /api/memos/:id`、`POST/DELETE /api/memos/:id/relations`、`GET /api/memos/stats`
+  - `GET/POST /api/documents`、`GET/PATCH/DELETE /api/documents/:id`
+  - `POST /api/uploads`、`GET/DELETE /api/uploads/:id`（`GET` 同时支持会话与 `read` 权限 PAT）
+  - `GET/POST /api/focus-areas(/:id)`、`GET/POST/PATCH/DELETE /api/goals(/:id)`、`POST/PATCH/DELETE /api/goals/:id/key-results(/:krId)`
+  - `GET/POST/PATCH/DELETE /api/projects(/:id)`、`GET/POST/PATCH/DELETE /api/habits(/:id)`、`POST /api/habits/:id/check-in`、`GET /api/habits/stats`
+  - `GET/POST/PATCH/DELETE /api/periodic-reviews(/:id)`、`POST /api/periodic-reviews/:id/refresh-metrics`
+  - `GET/POST/PATCH/DELETE /api/finance/transactions(/:id)`、`GET/PUT /api/finance/budgets`、`GET /api/finance/summary`、`POST /api/finance/import/csv`
+  - `GET/POST/PATCH/DELETE /api/assets(/:id)`
+  - `GET/POST /api/wellness/metrics`、`GET/POST/PATCH/DELETE /api/wellness/exercises(/:id)`、`GET/POST/PATCH/DELETE /api/wellness/workouts(/:id)`
+  - `GET/POST /api/focus/sessions`、`GET /api/coins/ledger`、`GET/POST/PATCH/DELETE /api/shop/rewards(/:id)`、`POST /api/shop/rewards/:id/redeem`
+- **外部集成 Open API（`/api/v1/*`，需携带 `Authorization: Bearer anon_pat_...`）**
+  - `GET/POST /api/v1/tasks`、`GET/POST /api/v1/memos`、`POST /api/v1/uploads`
+- **兴趣档案**
+  - `GET/POST /api/entries`、`POST /api/entries/bulk`、`GET/PATCH/DELETE /api/entries/:id`
+  - `POST /api/entries/:id/logs`、`PATCH/DELETE /api/logs/:id`、`POST /api/entries/:id/reviews`、`PATCH/DELETE /api/reviews/:id`
+  - `GET /api/search?q=&types=&providers=`、`GET /api/lookup?url=`、`GET /api/lookup/isbn/:isbn`
+  - `POST /api/items`、`GET/PATCH /api/items/:id`、`POST /api/items/:id/refresh`、`POST /api/items/:id/link`
+  - `POST /api/accounts/steam`、`DELETE /api/accounts/:provider`、`POST /api/import/{steam,bangumi,csv}`、`GET /api/sync-runs(/:id)`
+  - `GET /api/stats/{overview,timeseries,report}`、`GET/POST/PATCH/DELETE /api/collections(/:id)`
 
 ---
 
 ## 测试
 
 ```bash
-pnpm typecheck     # TypeScript
-pnpm test          # Vitest 单元测试（格式化、CSV、板块映射、漫画识别、Provider 行为与刷新优先级）
+pnpm typecheck     # TypeScript 类型检查
+pnpm test          # Vitest 单元测试与集成测试（31 个文件，129 项用例）
 pnpm build         # 生产构建
-pnpm smoke         # 浏览器冒烟（需先 pnpm start；Windows 使用本机 Edge）
+pnpm smoke         # 浏览器冒烟（内置 /api/health 预检；需先启动 pnpm dev 或 pnpm start）
 ```
 
-`pnpm smoke` 会真实登录并访问全部主要页面，可用 `BASE_URL` / `ADMIN_PASSWORD` / `BROWSER_PATH` 覆盖默认值。
+`pnpm smoke` 会真实登录并逐一检查工作台与兴趣档案全部 25 个核心路由（HTTP 200 且无控制台 `pageerror`），可用 `BASE_URL` / `ADMIN_PASSWORD` / `BROWSER_PATH` 覆盖默认值。
 
-
+---
 
 ## 部署到服务器（Docker + 宝塔面板）
 
@@ -314,18 +355,25 @@ proxy_set_header X-Forwarded-Proto $scheme;
 proxy_http_version 1.1;
 ```
 
-`X-Forwarded-Proto https` 很重要：应用据此判断是否给登录 Cookie 加 `Secure`，否则在 HTTPS 下可能反复跳回登录页。
+- `X-Real-IP $remote_addr` 用于登录接口按真实客户端 IP 进行防爆破限流。
+- `X-Forwarded-Proto $scheme` 用于 HTTPS 下为登录 Cookie 自动加 `Secure` 标记，缺少它可能导致登录后反复跳回登录页。
 
 5. 浏览器访问 `https://你的域名`，用 `.env` 中的 `ADMIN_PASSWORD` 登录，立即到「设置 → 安全」修改密码；再到「设置 → 数据源」填写 TMDB / Steam 等 API Key。
 
 ### 5. 数据备份与版本更新
 
-数据库数据在 Docker 卷 `anon_pgdata` 中，重建容器不会丢失；封面缓存图片在 `anon_images` 卷中，可随时重新生成。
+- 数据库数据保存在 Docker 卷 `anon_pgdata` 中；
+- 工作台备忘录与文档上传的图片附件保存在 `anon_uploads` 卷中（建议随数据库一同定期备份）；
+- 兴趣档案的封面镜像缓存保存在 `anon_images` 卷中，可随时重新拉取生成。
 
 ```bash
 # 手动备份数据库（建议加入宝塔计划任务每日执行）
 cd /www/wwwroot/anno-life-v2
 docker compose exec -T db pg_dump -U anon -d anonlife > "backup-$(date +%F-%H%M).sql"
+
+# 备份上传附件卷（anon_uploads）
+docker run --rm -v anno-life-v2_anon_uploads:/data -v "$(pwd)":/backup alpine \
+  tar czf "/backup/uploads-$(date +%F-%H%M).tar.gz" -C /data .
 
 # 恢复数据库
 cat backup-2026-01-01-1200.sql | docker compose exec -T db psql -U anon -d anonlife
@@ -368,6 +416,7 @@ docker compose exec app node -e "fetch('https://api.bgm.tv/v0/subjects/400602').
 
 - 防火墙只放行 80 / 443（以及你的 SSH 端口），不要把 3100 或 5432 暴露到公网。
 - `.env` 权限设为 `600`，不要提交到 Git；`SESSION_SECRET` 与 `POSTGRES_PASSWORD` 使用随机值，不要沿用示例。
-- 首次登录后立即修改默认密码，并定期备份 `anon_pgdata` 卷。
-- Cookie 依据请求协议自动加 `Secure`；通过 HTTPS 反代访问时请确保 `X-Forwarded-Proto: https`。
-- 登录接口有内存级限流（10 分钟 8 次）；这是单用户应用，不建议暴露到公网而不加反代层认证 / IP 白名单。
+- 首次登录后立即修改默认密码；修改密码会通过数据库 `session_version` **立即吊销全部已签发的旧会话**，并在密码安全、设置保存、Token 管理、数据导出、附件删除等高危接口上实时校验当前会话版本。
+- 登录接口内置内存级防爆破限流：单 IP 10 分钟内最多 8 次失败尝试，且同一窗口期全局累计失败上限 24 次。建议同时在反代层配置 IP 白名单或 WAF 规则。
+- Personal API Token（`anon_pat_*`）仅在创建时返回一次明文，服务端仅存 SHA-256 哈希，支持按作用域（`read` / `write`）与撤销状态独立管理；请勿在不可信环境中长期暴露具有写权限的 Token。
+- Cookie 依据请求协议自动加 `Secure`；通过 HTTPS 反代访问时请确保已配置 `X-Real-IP` 与 `X-Forwarded-Proto: https`，并定期备份 `anon_pgdata` 与 `anon_uploads` 卷。

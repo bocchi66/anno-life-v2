@@ -1,10 +1,26 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { createSessionToken, readSessionToken, SESSION_COOKIE, SESSION_TTL_SECONDS } from "./auth-token";
+import { NextResponse } from "next/server";
+import { fail } from "./api";
+import {
+  createSessionToken,
+  readSessionToken,
+  SESSION_COOKIE,
+  SESSION_TTL_SECONDS,
+} from "./auth-token";
+import { getSessionVersion } from "./password";
 
 export async function getSession() {
   const store = await cookies();
-  return readSessionToken(store.get(SESSION_COOKIE)?.value);
+  const payload = await readSessionToken(store.get(SESSION_COOKIE)?.value);
+  if (!payload) return null;
+  try {
+    const currentVersion = await getSessionVersion();
+    if ((payload.v ?? 0) !== currentVersion) return null;
+  } catch {
+    return null;
+  }
+  return payload;
 }
 
 export async function requireSession() {
@@ -13,8 +29,9 @@ export async function requireSession() {
   return session;
 }
 
-export async function startSession(secure = false) {
-  const { token, expiresAt } = await createSessionToken();
+export async function startSession(secure = false, versionOverride?: number) {
+  const version = versionOverride ?? (await getSessionVersion().catch(() => 0));
+  const { token, expiresAt } = await createSessionToken(SESSION_TTL_SECONDS, version);
   const store = await cookies();
   store.set(SESSION_COOKIE, token, {
     httpOnly: true,
@@ -34,4 +51,42 @@ export async function endSession() {
     path: "/",
     maxAge: 0,
   });
+}
+
+/**
+ * Reject requests carrying a cookie session whose version was invalidated
+ * (e.g. after a password change). Leaves headerless internal/test calls untouched.
+ */
+export async function rejectRevokedSession(request: Request): Promise<NextResponse | null> {
+  const cookieHeader = request.headers.get("cookie");
+  if (!cookieHeader) return null;
+  let rawToken: string | undefined;
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    if (part.slice(0, idx).trim() === SESSION_COOKIE) {
+      const val = part.slice(idx + 1).trim();
+      try {
+        rawToken = decodeURIComponent(val);
+      } catch {
+        rawToken = val;
+      }
+      break;
+    }
+  }
+  if (!rawToken) return null;
+
+  const payload = await readSessionToken(rawToken);
+  if (!payload) {
+    return fail("UNAUTHORIZED", "会话已失效，请重新登录", 401);
+  }
+  try {
+    const currentVersion = await getSessionVersion();
+    if ((payload.v ?? 0) !== currentVersion) {
+      return fail("UNAUTHORIZED", "会话已失效，请重新登录", 401);
+    }
+  } catch {
+    return fail("UNAUTHORIZED", "会话校验失败，请重新登录", 401);
+  }
+  return null;
 }
