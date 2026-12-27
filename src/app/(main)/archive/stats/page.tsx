@@ -3,7 +3,8 @@ import Link from "next/link";
 import { ArrowLeft, ArrowRight, Clock, Flame, Star, TrendingUp } from "lucide-react";
 import { Cover } from "@/components/media/cover";
 import { imageSrc } from "@/lib/images";
-import { Progress, RingProgress } from "@/components/ui/progress";
+import { Progress } from "@/components/ui/progress";
+import { RingProgress } from "@/components/ui/ring-progress";
 import { ActivityHeatmap } from "@/components/charts/heatmap";
 import {
   ActivityChart,
@@ -11,10 +12,9 @@ import {
   GenrePie,
   MonthlyCompletionsChart,
   RatingDistributionChart,
-} from "@/features/stats/charts";
+} from "@/features/stats/charts-lazy";
 import {
   activityHeatmap,
-  activityYearTotals,
   countryDistribution,
   decadeDistribution,
   gameStats,
@@ -41,7 +41,7 @@ export default async function StatsPage({
   const params = await searchParams;
   const year = Number(params.year) || new Date().getFullYear();
 
-  const [overview, months, activity, ratings, genres, decades, countries, games, reading, heatmap, top, totals] =
+  const [overview, months, activity, ratings, genres, decades, countries, games, reading, heatmap, top] =
     await Promise.all([
       overviewStats(year),
       monthlyCompletions(year),
@@ -54,7 +54,6 @@ export default async function StatsPage({
       readingStats(year),
       activityHeatmap(year),
       topRated(year, 10),
-      activityYearTotals(year),
     ]);
 
   const totalCompleted = Object.values(overview.completedThisYear).reduce((sum, n) => sum + n, 0);
@@ -66,7 +65,7 @@ export default async function StatsPage({
           <p className="eyebrow">STATISTICS</p>
           <h1 className="display mt-1.5 text-4xl leading-[1.08] sm:text-[2.75rem]">{year}</h1>
           <p className="mt-2.5 text-[15px] text-muted">
-            这一年，你完成了 {totalCompleted} 个作品，记录了 {totals.count} 次活动。
+            这一年，你完成了 {totalCompleted} 个作品，记录了 {overview.logCount} 次活动。
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -113,7 +112,7 @@ export default async function StatsPage({
 
       <section className="grid grid-cols-2 divide-line rounded-2xl border border-line bg-surface/40 sm:grid-cols-4 sm:divide-x">
         <Stat icon={<Clock className="size-3.5" />} label="累计时长" value={formatHours(overview.totalTimeMin)} />
-        <Stat icon={<TrendingUp className="size-3.5" />} label={`${year} 年活动`} value={`${totals.minutes ? formatHours(totals.minutes) : "0h"}`} />
+        <Stat icon={<TrendingUp className="size-3.5" />} label={`${year} 年活动`} value={`${overview.loggedTimeMin ? formatHours(overview.loggedTimeMin) : "0h"}`} />
         <Stat icon={<Star className="size-3.5" />} label="平均评分" value={overview.averageRating ? overview.averageRating.toFixed(1) : "—"} />
         <Stat icon={<Flame className="size-3.5" />} label="活跃天数" value={`${heatmap.length} 天`} />
       </section>
@@ -267,7 +266,7 @@ export default async function StatsPage({
             <h2 className="display mt-1 text-2xl sm:text-[1.625rem]">活动热力图</h2>
           </div>
           <span className="font-mono text-xs text-muted">
-            {heatmap.length} 天有记录 · {totals.count} 次
+            {heatmap.length} 天有记录 · {overview.logCount} 次
           </span>
         </div>
         <ActivityHeatmap year={year} data={heatmap} />
@@ -291,7 +290,6 @@ export default async function StatsPage({
                     src={imageSrc(item.coverUrl)}
                     title={item.title}
                     type={item.type}
-                    eager
                     className="aspect-[2/3] w-full transition-transform duration-500 group-hover:-translate-y-1"
                     sizes="(max-width: 640px) 45vw, 18vw"
                   />

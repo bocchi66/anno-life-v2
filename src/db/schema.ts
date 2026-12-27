@@ -106,6 +106,8 @@ export const items = pgTable(
   (t) => [
     index("items_type_year_idx").on(t.type, t.year),
     index("items_title_idx").on(t.title),
+    index("items_updated_idx").on(t.updatedAt),
+    index("items_release_date_idx").on(t.releaseDate),
   ],
 );
 
@@ -171,13 +173,17 @@ export const bookDetails = pgTable("book_details", {
 
 /* --------------------------------------------------------------- persons  */
 
-export const persons = pgTable("persons", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  name: text("name").notNull(),
-  originalName: text("original_name"),
-  imageUrl: text("image_url"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const persons = pgTable(
+  "persons",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    originalName: text("original_name"),
+    imageUrl: text("image_url"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("persons_name_idx").on(t.name)],
+);
 
 export const itemPersons = pgTable(
   "item_persons",
@@ -224,6 +230,12 @@ export const entries = pgTable(
     uniqueIndex("entries_item_unique").on(t.itemId),
     index("entries_status_idx").on(t.status),
     index("entries_updated_idx").on(t.updatedAt),
+    index("entries_status_finished_idx").on(t.status, t.finishedAt),
+    index("entries_status_updated_idx").on(t.status, t.updatedAt),
+    index("entries_started_idx").on(t.startedAt),
+    index("entries_finished_idx").on(t.finishedAt),
+    index("entries_rating_idx").on(t.rating),
+    index("entries_total_time_idx").on(t.totalTimeMin),
   ],
 );
 
@@ -263,7 +275,10 @@ export const reviews = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("reviews_entry_idx").on(t.entryId)],
+  (t) => [
+    index("reviews_entry_idx").on(t.entryId),
+    index("reviews_created_idx").on(t.createdAt),
+  ],
 );
 
 /* ---------------------------------------------------------- collections */
@@ -287,7 +302,10 @@ export const collectionEntries = pgTable(
       .references(() => entries.id, { onDelete: "cascade" }),
     ordering: integer("ordering").notNull().default(0),
   },
-  (t) => [primaryKey({ columns: [t.collectionId, t.entryId] })],
+  (t) => [
+    primaryKey({ columns: [t.collectionId, t.entryId] }),
+    index("collection_entries_entry_idx").on(t.entryId),
+  ],
 );
 
 /* --------------------------------------------------------------- system  */
@@ -387,6 +405,8 @@ export const tasks = pgTable(
     index("tasks_completed_idx").on(t.completedAt),
     index("tasks_project_idx").on(t.projectId),
     index("tasks_goal_idx").on(t.goalId),
+    index("tasks_updated_idx").on(t.updatedAt),
+    index("tasks_created_idx").on(t.createdAt),
   ],
 );
 
@@ -421,6 +441,7 @@ export const memos = pgTable(
   },
   (t) => [
     index("memos_archived_pinned_created_idx").on(t.archived, t.pinned, t.createdAt),
+    index("memos_archived_created_idx").on(t.archived, t.createdAt),
     index("memos_created_idx").on(t.createdAt),
   ],
 );
@@ -457,7 +478,10 @@ export const documents = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("documents_category_updated_idx").on(t.archived, t.category, t.updatedAt)],
+  (t) => [
+    index("documents_category_updated_idx").on(t.archived, t.category, t.updatedAt),
+    index("documents_archived_updated_idx").on(t.archived, t.updatedAt),
+  ],
 );
 
 export const attachments = pgTable(
@@ -674,6 +698,8 @@ export const periodicReviews = pgTable(
   (t) => [
     uniqueIndex("periodic_reviews_period_key_idx").on(t.periodType, t.periodKey),
     index("periodic_reviews_dates_idx").on(t.periodType, t.startDate),
+    index("periodic_reviews_updated_idx").on(t.updatedAt),
+    index("periodic_reviews_start_date_idx").on(t.startDate),
   ],
 );
 
@@ -865,7 +891,10 @@ export const coinLedger = pgTable(
     sourceId: uuid("source_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("coin_ledger_created_idx").on(t.createdAt)],
+  (t) => [
+    index("coin_ledger_created_idx").on(t.createdAt),
+    index("coin_ledger_source_created_idx").on(t.sourceType, t.createdAt),
+  ],
 );
 
 /* ---------------------------------------------------------------- types  */

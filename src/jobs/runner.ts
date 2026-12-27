@@ -6,6 +6,7 @@ import { fetchAchievements, fetchOwnedGames, resolveSteamId, steamCover } from "
 import { fetchJson, ProviderError, toISODate, yearOfDate } from "@/providers/http";
 import { getProvider } from "@/providers";
 import { refreshItemMetadata } from "@/lib/items";
+import { invalidateArchiveCaches } from "@/lib/perf-cache";
 
 const globalForJobs = globalThis as unknown as { __runningJobs?: Set<string> };
 const runningJobs = (globalForJobs.__runningJobs ??= new Set<string>());
@@ -202,6 +203,7 @@ export async function runSteamImport(runId: string, options: SteamImportOptions 
     .set({ lastSyncedAt: new Date() })
     .where(eq(schema.linkedAccounts.provider, "steam"));
 
+  invalidateArchiveCaches(db);
   await updateSyncRun(runId, {
     status: failed > 0 ? "partial" : "success",
     finishedAt: new Date(),
@@ -381,6 +383,7 @@ export async function runBangumiImport(runId: string, username: string): Promise
       set: { externalUserId: username, displayName: username, lastSyncedAt: new Date() },
     });
 
+  invalidateArchiveCaches(db);
   await updateSyncRun(runId, {
     status: failed > 0 ? "partial" : "success",
     finishedAt: new Date(),

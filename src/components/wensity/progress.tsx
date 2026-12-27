@@ -2,22 +2,7 @@
 
 import * as React from "react";
 import { Progress as BaseProgress } from "@base-ui/react/progress";
-import {
-  motion,
-  useMotionValue,
-  useMotionValueEvent,
-  useReducedMotion,
-  useSpring,
-  useTransform,
-  type MotionValue,
-} from "motion/react";
 import { cn } from "@/lib/utils";
-
-const SPRING = {
-  fast: { type: "spring", duration: 0.08, bounce: 0 },
-  moderate: { type: "spring", duration: 0.16, bounce: 0 },
-  slow: { type: "spring", duration: 0.24, bounce: 0 },
-} as const;
 
 export type ProgressSize = "sm" | "md" | "lg";
 export type ProgressTone = "neutral" | "brand" | "success" | "warning" | "danger";
@@ -43,9 +28,6 @@ export interface CircularProgressProps extends React.HTMLAttributes<HTMLDivEleme
   showValue?: boolean;
   indeterminate?: boolean;
 }
-
-const PROGRESS_SPRING = SPRING.slow;
-const PROGRESS_SPRING_INSTANT = { stiffness: 10000, damping: 100, mass: 1 };
 
 const trackSizes: Record<ProgressSize, string> = {
   sm: "h-1.5 rounded-full",
@@ -78,31 +60,6 @@ function percent(value: number, max: number) {
   return clamp((value / max) * 100, 0, 100);
 }
 
-function useSmoothPercent(target: number, reduceMotion: boolean) {
-  const motionValue = useMotionValue(target);
-  const smooth = useSpring(motionValue, reduceMotion ? PROGRESS_SPRING_INSTANT : PROGRESS_SPRING);
-  React.useEffect(() => {
-    motionValue.set(target);
-  }, [target, motionValue]);
-  return smooth;
-}
-
-function ProgressPercentLabel({
-  value,
-  className,
-  initial = 0,
-}: {
-  value: MotionValue<number>;
-  className?: string;
-  initial?: number;
-}) {
-  const [display, setDisplay] = React.useState(initial);
-  useMotionValueEvent(value, "change", (next) => {
-    setDisplay(Math.round(next));
-  });
-  return <span className={className}>{display}%</span>;
-}
-
 export const Progress = React.forwardRef<HTMLDivElement, ProgressProps>(
   (
     {
@@ -119,9 +76,7 @@ export const Progress = React.forwardRef<HTMLDivElement, ProgressProps>(
     },
     ref,
   ) => {
-    const reduceMotion = useReducedMotion() ?? false;
-    const actual = percent(value, max);
-    const smoothPercent = useSmoothPercent(actual, reduceMotion);
+    const actual = Math.round(percent(value, max));
 
     return (
       <BaseProgress.Root
@@ -139,11 +94,7 @@ export const Progress = React.forwardRef<HTMLDivElement, ProgressProps>(
           <div className="mb-2 flex items-center justify-between text-xs">
             <BaseProgress.Label className="font-medium text-[var(--foreground)]">{label}</BaseProgress.Label>
             {!indeterminate ? (
-              <ProgressPercentLabel
-                value={smoothPercent}
-                initial={Math.round(actual)}
-                className="tabular-nums text-[var(--muted-foreground)]"
-              />
+              <span className="tabular-nums text-[var(--muted-foreground)]">{actual}%</span>
             ) : null}
           </div>
         ) : null}
@@ -178,12 +129,10 @@ export const CircularProgress = React.forwardRef<HTMLDivElement, CircularProgres
     },
     ref,
   ) => {
-    const reduceMotion = useReducedMotion() ?? false;
     const radius = (size - strokeWidth) / 2;
     const circumference = 2 * Math.PI * radius;
     const actual = percent(value, max);
-    const smoothPercent = useSmoothPercent(actual, reduceMotion);
-    const strokeOffset = useTransform(smoothPercent, (v) => circumference - (v / 100) * circumference);
+    const strokeOffset = circumference - (actual / 100) * circumference;
 
     return (
       <div
@@ -213,14 +162,17 @@ export const CircularProgress = React.forwardRef<HTMLDivElement, CircularProgres
             strokeWidth={strokeWidth}
             className="stroke-[color-mix(in_srgb,var(--foreground)_10%,var(--background))]"
           />
-          <motion.circle
+          <circle
             cx={size / 2}
             cy={size / 2}
             r={radius}
             fill="none"
             strokeWidth={strokeWidth}
             strokeLinecap="round"
-            className={strokeTones[tone]}
+            className={cn(
+              strokeTones[tone],
+              "transition-[stroke-dashoffset] duration-300 ease-out motion-reduce:transition-none",
+            )}
             style={{
               strokeDasharray: circumference,
               strokeDashoffset: strokeOffset,
@@ -228,11 +180,9 @@ export const CircularProgress = React.forwardRef<HTMLDivElement, CircularProgres
           />
         </svg>
         {showValue && !indeterminate ? (
-          <ProgressPercentLabel
-            value={smoothPercent}
-            initial={Math.round(actual)}
-            className="absolute text-[11px] font-semibold tabular-nums text-[var(--foreground)]"
-          />
+          <span className="absolute text-[11px] font-semibold tabular-nums text-[var(--foreground)]">
+            {Math.round(actual)}%
+          </span>
         ) : null}
       </div>
     );

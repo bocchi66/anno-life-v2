@@ -1,7 +1,23 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Archive, ChevronDown, ChevronRight, Hash, Image as ImageIcon } from "lucide-react";
+import {
+  Archive,
+  ChevronDown,
+  ChevronRight,
+  Hash,
+  Image as ImageIcon,
+  MoreHorizontal,
+  Pencil,
+  Trash2,
+} from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { buildTagTree, type MemoStatsData, type TagTreeNode } from "./types";
 
@@ -15,6 +31,8 @@ export function MemoSidebar({
   onSelectDate,
   onToggleAttachments,
   onToggleArchived,
+  onRenameTag,
+  onDeleteTag,
 }: {
   stats: MemoStatsData;
   activeTag: string;
@@ -25,6 +43,8 @@ export function MemoSidebar({
   onSelectDate: (date: string) => void;
   onToggleAttachments: () => void;
   onToggleArchived: () => void;
+  onRenameTag?: (tag: string) => void;
+  onDeleteTag?: (tag: string) => void;
 }) {
   const tagTree = useMemo(() => buildTagTree(stats.tagCounts), [stats.tagCounts]);
   const maxDay = useMemo(() => Math.max(1, ...stats.heatmap.map((d) => d.count)), [stats.heatmap]);
@@ -148,7 +168,14 @@ export function MemoSidebar({
         ) : (
           <div className="space-y-0.5">
             {tagTree.map((node) => (
-              <TagTreeRow key={node.fullPath} node={node} activeTag={activeTag} onSelectTag={onSelectTag} />
+              <TagTreeRow
+                key={node.fullPath}
+                node={node}
+                activeTag={activeTag}
+                onSelectTag={onSelectTag}
+                onRenameTag={onRenameTag}
+                onDeleteTag={onDeleteTag}
+              />
             ))}
           </div>
         )}
@@ -161,23 +188,28 @@ function TagTreeRow({
   node,
   activeTag,
   onSelectTag,
+  onRenameTag,
+  onDeleteTag,
   depth = 0,
 }: {
   node: TagTreeNode;
   activeTag: string;
   onSelectTag: (tag: string) => void;
+  onRenameTag?: (tag: string) => void;
+  onDeleteTag?: (tag: string) => void;
   depth?: number;
 }) {
   const [expanded, setExpanded] = useState(true);
   const hasChildren = node.children.length > 0;
   const active = activeTag === node.fullPath;
+  const canManage = Boolean(onRenameTag || onDeleteTag);
 
   return (
     <div>
       <div
         className={cn(
-          "flex items-center gap-1 rounded-lg px-1.5 py-1.5 text-sm transition-colors",
-          active ? "bg-surface-2 font-medium text-[var(--accent)]" : "text-ink-soft hover:bg-surface-2/60",
+          "group flex items-center gap-1 rounded-lg px-1.5 py-1.5 text-sm transition-colors",
+          active ? "bg-surface-2 font-medium text-[var(--section)]" : "text-ink-soft hover:bg-surface-2/60",
         )}
         style={{ paddingLeft: `${depth * 14 + 6}px` }}
       >
@@ -200,7 +232,37 @@ function TagTreeRow({
         >
           {node.name}
         </button>
-        <span className="font-mono text-xs tabular-nums text-muted">{node.count}</span>
+        <span className="font-mono text-xs tabular-nums text-muted group-hover:hidden">
+          {node.count}
+        </span>
+        {canManage ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={`管理标签 ${node.fullPath}`}
+                className="hidden size-5 place-items-center rounded text-muted hover:bg-surface-3 hover:text-ink group-hover:grid data-[popup-open]:grid"
+              >
+                <MoreHorizontal className="size-3.5" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {onRenameTag ? (
+                <DropdownMenuItem onSelect={() => onRenameTag(node.fullPath)}>
+                  <Pencil className="size-3.5" />
+                  重命名标签
+                </DropdownMenuItem>
+              ) : null}
+              {onRenameTag && onDeleteTag ? <DropdownMenuSeparator /> : null}
+              {onDeleteTag ? (
+                <DropdownMenuItem destructive onSelect={() => onDeleteTag(node.fullPath)}>
+                  <Trash2 className="size-3.5" />
+                  批量移除标签
+                </DropdownMenuItem>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
       </div>
       {hasChildren && expanded ? (
         <div className="space-y-0.5">
@@ -210,6 +272,8 @@ function TagTreeRow({
               node={child}
               activeTag={activeTag}
               onSelectTag={onSelectTag}
+              onRenameTag={onRenameTag}
+              onDeleteTag={onDeleteTag}
               depth={depth + 1}
             />
           ))}

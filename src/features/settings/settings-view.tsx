@@ -1,20 +1,27 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  Archive,
   Check,
   ChevronDown,
   CircleDot,
+  Compass,
   Copy,
+  DatabaseBackup,
   Download,
   Eye,
   EyeOff,
   KeyRound,
+  LayoutGrid,
   Loader2,
+  Palette,
   RotateCcw,
   ShieldCheck,
+  SlidersHorizontal,
   Unplug,
   UserRound,
   X,
@@ -31,13 +38,36 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { apiFetch, jsonBody } from "@/lib/client-api";
 import { imageSrc } from "@/lib/images";
 import { SECTION_LIST } from "@/lib/media";
 import { cn } from "@/lib/utils";
-import { GlassThemeToggle } from "./glass-theme-toggle";
-import { ApiTokensPanel, type PublicApiTokenItem } from "./api-tokens-panel";
+import {
+  DEFAULT_HOME_OPTIONS,
+  WORKBENCH_MODULES,
+  WORKBENCH_MODULE_GROUPS,
+  parseHiddenModules,
+  resolveDefaultHomePath,
+  resolveDisplayName,
+  serializeHiddenModules,
+  type WorkbenchModuleId,
+} from "@/lib/workbench-prefs";
+import type { PublicApiTokenItem } from "./api-tokens-panel";
+
+const GlassThemeToggle = dynamic(
+  () => import("./glass-theme-toggle").then((m) => m.GlassThemeToggle),
+  { ssr: false, loading: () => <div className="surface-card h-[220px] animate-pulse" /> },
+);
+
+const ApiTokensPanel = dynamic(
+  () => import("./api-tokens-panel").then((m) => m.ApiTokensPanel),
+  { ssr: false, loading: () => <div className="surface-card h-48 animate-pulse" /> },
+);
+
+export type SettingsTab = "general" | "archive" | "security" | "data";
 
 interface ProviderRow {
   id: string;
@@ -60,6 +90,7 @@ interface SettingsViewProps {
   bangumiAccount: Account | null;
   passwordChanged: boolean;
   apiTokens: PublicApiTokenItem[];
+  initialTab?: SettingsTab;
 }
 
 interface FieldConfig {
@@ -146,6 +177,17 @@ const COMPACT_PROVIDER_NOTES: Record<string, string> = {
   anilist: "旧数据外部 ID 兼容",
 };
 
+const SETTINGS_TABS: Array<{
+  id: SettingsTab;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: "general", label: "通用与外观", icon: SlidersHorizontal },
+  { id: "archive", label: "兴趣档案", icon: Compass },
+  { id: "security", label: "安全与 API", icon: ShieldCheck },
+  { id: "data", label: "数据备份", icon: DatabaseBackup },
+];
+
 export function SettingsView({
   settings,
   providers,
@@ -153,8 +195,27 @@ export function SettingsView({
   bangumiAccount,
   passwordChanged,
   apiTokens,
+  initialTab = "general",
 }: SettingsViewProps) {
   const router = useRouter();
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+
+  // General & Workbench Preferences
+  const [displayName, setDisplayName] = useState(() =>
+    resolveDisplayName(settings["app.displayName"]),
+  );
+  const [defaultHome, setDefaultHome] = useState(() =>
+    resolveDefaultHomePath(settings["workbench.defaultHome"]),
+  );
+  const [sidebarArchiveOpen, setSidebarArchiveOpen] = useState(
+    Boolean(settings["workbench.sidebarArchiveOpen"]),
+  );
+  const [hiddenModules, setHiddenModules] = useState<WorkbenchModuleId[]>(() =>
+    parseHiddenModules(settings["workbench.hiddenModules"]),
+  );
+  const [savingGeneral, setSavingGeneral] = useState(false);
+
+  // Archive Provider & Sync Settings
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [cleared, setCleared] = useState<Record<string, boolean>>({});
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
@@ -168,15 +229,66 @@ export function SettingsView({
     }
     return initial;
   });
-  const [saving, setSaving] = useState(false);
+  const [savingArchive, setSavingArchive] = useState(false);
   const [savingProvider, setSavingProvider] = useState<string | null>(null);
   const [unlinkingProvider, setUnlinkingProvider] = useState<string | null>(null);
   const [steamDaily, setSteamDaily] = useState(Boolean(settings["sync.steamDaily"]));
   const [metadataWeekly, setMetadataWeekly] = useState(Boolean(settings["sync.metadataWeekly"]));
   const [goal, setGoal] = useState(String(settings["reading.goal"] ?? 0));
+
+  // Security
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [passwordBusy, setPasswordBusy] = useState(false);
+
+  const hiddenSet = new Set(hiddenModules);
+  const enabledModuleCount = WORKBENCH_MODULES.length - hiddenSet.size;
+
+  function switchTab(next: string) {
+    const tab = (next as SettingsTab) || "general";
+    setActiveTab(tab);
+    if (typeof window !== "undefined") {
+      const nextUrl = tab === "general" ? "/settings" : `/settings?tab=${tab}`;
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }
+
+  function toggleModuleVisibility(id: WorkbenchModuleId, visible: boolean) {
+    setHiddenModules((prev) => {
+      const next = new Set(prev);
+      if (visible) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return parseHiddenModules([...next]);
+    });
+  }
+
+  async function saveGeneralSettings() {
+    setSavingGeneral(true);
+    try {
+      const normalizedName = resolveDisplayName(displayName);
+      const normalizedHome = resolveDefaultHomePath(defaultHome);
+      await apiFetch("/api/settings", {
+        method: "PATCH",
+        ...jsonBody({
+          "app.displayName": normalizedName,
+          "workbench.defaultHome": normalizedHome,
+          "workbench.sidebarArchiveOpen": sidebarArchiveOpen,
+          "workbench.hiddenModules": serializeHiddenModules(hiddenModules),
+        }),
+      });
+      setDisplayName(normalizedName);
+      setDefaultHome(normalizedHome);
+      toast.success("工作台偏好已保存");
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "保存失败");
+    } finally {
+      setSavingGeneral(false);
+    }
+  }
 
   function collectFieldPatch(fields: FieldConfig[]): Record<string, string> {
     const patch: Record<string, string> = {};
@@ -234,7 +346,7 @@ export function SettingsView({
     }
   }
 
-  async function saveSettings() {
+  async function saveArchiveSettings() {
     const allFields = Object.values(PROVIDER_CONFIGS).flatMap((c) => c.fields);
     const patch: Record<string, string | number | boolean> = {
       "sync.steamDaily": steamDaily,
@@ -242,16 +354,16 @@ export function SettingsView({
       "reading.goal": Number(goal) || 0,
       ...collectFieldPatch(allFields),
     };
-    setSaving(true);
+    setSavingArchive(true);
     try {
       await apiFetch("/api/settings", { method: "PATCH", ...jsonBody(patch) });
-      toast.success("设置已保存");
+      toast.success("兴趣档案设置已保存");
       clearFieldState(allFields);
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "保存失败");
     } finally {
-      setSaving(false);
+      setSavingArchive(false);
     }
   }
 
@@ -289,9 +401,10 @@ export function SettingsView({
         method: "POST",
         ...jsonBody({ currentPassword, newPassword }),
       });
-      toast.success("密码已更新");
+      toast.success("密码已更新，其余终端旧会话已吊销");
       setCurrentPassword("");
       setNewPassword("");
+      router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "修改失败");
     } finally {
@@ -300,395 +413,576 @@ export function SettingsView({
   }
 
   return (
-    <div className="fade-up mx-auto max-w-4xl space-y-12">
+    <div className="fade-up mx-auto max-w-4xl space-y-8">
       <header className="border-b border-line pb-6">
-        <p className="eyebrow">SETTINGS</p>
+        <p className="eyebrow">SETTINGS · WORKBENCH & ARCHIVE</p>
         <h1 className="display mt-1.5 text-3xl leading-[1.1] sm:text-[2.5rem]">设置</h1>
-        <p className="mt-2 text-[15px] text-muted">API Key 仅保存在服务端，使用 AES-256-GCM 加密后存入数据库。</p>
+        <p className="mt-2 text-[15px] text-muted">
+          管理工作台外观与导航偏好、兴趣档案数据源、账户安全与全量数据备份。
+        </p>
       </header>
 
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="display text-2xl">数据源</h2>
-            <p className="mt-1 text-xs text-muted">
-              待配置数据源默认展开，已配置项默认收起；留空的密钥不会被修改。
-            </p>
-          </div>
-          <Button size="sm" onClick={saveSettings} disabled={saving}>
-            {saving ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
-            保存设置
-          </Button>
-        </div>
+      <Tabs variant="segmented" size="md" value={activeTab} onValueChange={switchTab} className="space-y-6">
+        <TabsList className="w-full overflow-x-auto sm:w-fit">
+          {SETTINGS_TABS.map((tab) => (
+            <TabsTrigger key={tab.id} value={tab.id}>
+              <tab.icon className="size-3.5" />
+              {tab.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
 
-        <div className="space-y-2.5">
-          {providers
-            .filter((provider) => provider.id in PROVIDER_CONFIGS)
-            .map((provider) => {
-              const config = PROVIDER_CONFIGS[provider.id];
-              const isOpen = Boolean(expanded[provider.id]);
-              const pendingPatch = collectFieldPatch(config.fields);
-              const isDirty = Object.keys(pendingPatch).length > 0;
-              const isSavingThis = savingProvider === provider.id;
+        <TabsContent value="general" className="space-y-8">
+          <section className="space-y-3">
+            <div className="flex items-center gap-2">
+              <Palette className="size-4 text-[var(--accent)]" />
+              <div>
+                <h2 className="display text-2xl">外观主题</h2>
+                <p className="text-xs text-muted">深浅色自动联动侧边栏与全部页面，点击或拖动玻璃开关即可切换。</p>
+              </div>
+            </div>
+            <GlassThemeToggle />
+          </section>
 
-              return (
-                <div
-                  key={provider.id}
-                  className="overflow-hidden rounded-xl border border-line bg-surface/40 transition-colors"
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 className="display text-2xl">工作台与导航偏好</h2>
+                <p className="mt-1 text-xs text-muted">
+                  自定义工作台名称、登录后的默认着陆页与侧边栏默认展开状态。
+                </p>
+              </div>
+              <Button size="sm" variant="accent" onClick={saveGeneralSettings} disabled={savingGeneral}>
+                {savingGeneral ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Check className="size-3.5" />
+                )}
+                保存通用偏好
+              </Button>
+            </div>
+
+            <div className="surface-card divide-y divide-line px-5">
+              <div className="grid gap-4 py-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="workbench-display-name" className="text-xs font-medium text-ink">
+                    工作台名称
+                  </Label>
+                  <Input
+                    id="workbench-display-name"
+                    value={displayName}
+                    onChange={(event) => setDisplayName(event.target.value)}
+                    placeholder="Anon Life"
+                    maxLength={40}
+                  />
+                  <p className="text-xs text-muted">展示在今日总览抬头与导航栏辅助标识中，留空恢复 Anon Life。</p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium text-ink">登录后默认首页</Label>
+                  <Select
+                    value={defaultHome}
+                    onValueChange={setDefaultHome}
+                    options={[...DEFAULT_HOME_OPTIONS]}
+                    aria-label="登录后默认首页"
+                  />
+                  <p className="text-xs text-muted">未指定跳转目标时，登录成功自动进入该页面。</p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div className="flex items-start gap-2">
+                <LayoutGrid className="mt-1 size-4 shrink-0 text-[var(--accent)]" />
+                <div>
+                  <h2 className="display text-2xl">工作台模块显隐</h2>
+                  <p className="mt-0.5 text-xs text-muted">
+                    当前已开启 {enabledModuleCount} / {WORKBENCH_MODULES.length} 个模块；关闭后将同步从侧边栏、首页矩阵与 ⌘K 导航中隐藏（仅影响入口展示，不删除已有数据）。
+                  </p>
+                </div>
+              </div>
+              {hiddenModules.length > 0 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setHiddenModules([])}
                 >
-                  <div className="flex items-center justify-between gap-3 px-4 py-3">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpanded((prev) => ({ ...prev, [provider.id]: !prev[provider.id] }))
-                      }
-                      aria-expanded={isOpen}
-                      className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium text-ink">{provider.label}</span>
-                          <span className="hidden truncate text-xs text-muted sm:inline">
-                            {config.description}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 truncate text-xs text-muted sm:hidden">
-                          {config.description}
-                        </p>
-                      </div>
-                      <span
-                        className={cn(
-                          "inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]",
-                          provider.configured
-                            ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-300"
-                            : "border-amber-400/25 bg-amber-400/5 text-amber-300",
-                        )}
-                      >
-                        <CircleDot className="size-2.5" />
-                        {provider.configured ? "可用" : provider.requiresKey ? "待配置" : "可用"}
-                      </span>
-                    </button>
+                  <RotateCcw className="size-3.5" />
+                  全部显示
+                </Button>
+              ) : null}
+            </div>
 
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      {isDirty ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => void saveProvider(provider)}
-                          disabled={isSavingThis || saving}
-                          className="h-7 px-2.5 text-xs"
-                        >
-                          {isSavingThis ? (
-                            <Loader2 className="size-3 animate-spin" />
-                          ) : (
-                            <Check className="size-3" />
-                          )}
-                          保存
-                        </Button>
-                      ) : null}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExpanded((prev) => ({ ...prev, [provider.id]: !prev[provider.id] }))
-                        }
-                        aria-label={isOpen ? `收起 ${provider.label}` : `展开 ${provider.label}`}
-                        className="grid size-7 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-ink"
-                      >
-                        <ChevronDown
-                          className={cn("size-4 transition-transform duration-200", isOpen && "rotate-180")}
-                        />
-                      </button>
-                    </div>
-                  </div>
-
-                  {isOpen ? (
-                    <div
-                      className={cn(
-                        "grid gap-4 border-t border-line bg-surface/20 px-4 py-4",
-                        config.fields.length > 1 && "sm:grid-cols-2",
-                      )}
-                    >
-                      {config.fields.map((field) => {
-                        const rawCurrent = settings[field.key];
-                        const serverValue =
-                          typeof rawCurrent === "string" || typeof rawCurrent === "number"
-                            ? String(rawCurrent)
-                            : "";
-                        const serverConfigured = serverValue.length > 0;
-                        const isCleared = Boolean(cleared[field.key]);
-                        const hasDraft = field.key in drafts;
-                        const inputValue = field.secret
-                          ? (drafts[field.key] ?? "")
-                          : hasDraft
-                            ? drafts[field.key]
-                            : isCleared
-                              ? ""
-                              : serverValue;
-                        const isRevealed = Boolean(revealed[field.key]);
-                        const copyTarget = field.secret ? (drafts[field.key] ?? "") : inputValue;
-                        const canClear =
-                          (hasDraft && drafts[field.key].length > 0) ||
-                          (!isCleared && serverConfigured);
-
+            <div className="surface-card space-y-5 p-5">
+              {WORKBENCH_MODULE_GROUPS.map((group) => {
+                const items = WORKBENCH_MODULES.filter((m) => m.group === group.key);
+                return (
+                  <div key={group.key} className="space-y-2.5">
+                    <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted">
+                      {group.label}
+                    </p>
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      {items.map((mod) => {
+                        const visible = !hiddenSet.has(mod.id);
                         return (
-                          <div key={field.key} className="space-y-1.5">
-                            <Label
-                              htmlFor={`setting-${field.key}`}
-                              className="normal-case tracking-normal text-xs font-medium text-ink/85"
-                            >
-                              {field.label}
-                            </Label>
-                            <div className="relative">
-                              <Input
-                                id={`setting-${field.key}`}
-                                type={field.secret && !isRevealed ? "password" : "text"}
-                                value={inputValue}
-                                onChange={(event) => {
-                                  const nextVal = event.target.value;
-                                  setCleared((prev) => ({ ...prev, [field.key]: false }));
-                                  setDrafts((prev) => ({ ...prev, [field.key]: nextVal }));
-                                }}
-                                placeholder={
-                                  isCleared
-                                    ? "保存后将重置为未配置"
-                                    : field.secret && serverConfigured
-                                      ? serverValue
-                                      : "未配置"
-                                }
-                                autoComplete="off"
-                                className={field.secret ? "pr-24" : "pr-16"}
-                              />
-                              <div className="absolute inset-y-0 right-1.5 flex items-center gap-0.5">
-                                {field.secret ? (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setRevealed((prev) => ({
-                                        ...prev,
-                                        [field.key]: !prev[field.key],
-                                      }))
-                                    }
-                                    title={isRevealed ? "隐藏明文" : "显示明文"}
-                                    aria-label={isRevealed ? "隐藏明文" : "显示明文"}
-                                    className="grid size-7 place-items-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink"
-                                  >
-                                    {isRevealed ? (
-                                      <EyeOff className="size-3.5" />
-                                    ) : (
-                                      <Eye className="size-3.5" />
-                                    )}
-                                  </button>
-                                ) : null}
-                                {copyTarget ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => void copyValue(field.key, copyTarget)}
-                                    title="复制"
-                                    aria-label={`复制 ${field.label}`}
-                                    className="grid size-7 place-items-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink"
-                                  >
-                                    {copiedKey === field.key ? (
-                                      <Check className="size-3.5 text-emerald-400" />
-                                    ) : (
-                                      <Copy className="size-3.5" />
-                                    )}
-                                  </button>
-                                ) : null}
-                                {isCleared ? (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setCleared((prev) => ({ ...prev, [field.key]: false }))
-                                    }
-                                    title="撤销清除"
-                                    aria-label={`撤销清除 ${field.label}`}
-                                    className="grid size-7 place-items-center rounded-md text-amber-300 transition-colors hover:bg-surface-2"
-                                  >
-                                    <RotateCcw className="size-3.5" />
-                                  </button>
-                                ) : canClear ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (hasDraft && drafts[field.key].length > 0) {
-                                        setDrafts((prev) => {
-                                          const next = { ...prev };
-                                          delete next[field.key];
-                                          return next;
-                                        });
-                                      } else if (serverConfigured) {
-                                        setDrafts((prev) => {
-                                          const next = { ...prev };
-                                          delete next[field.key];
-                                          return next;
-                                        });
-                                        setCleared((prev) => ({ ...prev, [field.key]: true }));
-                                      }
-                                    }}
-                                    title="清除配置"
-                                    aria-label={`清除 ${field.label}`}
-                                    className="grid size-7 place-items-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-rose-300"
-                                  >
-                                    <X className="size-3.5" />
-                                  </button>
-                                ) : null}
-                              </div>
+                          <div
+                            key={mod.id}
+                            className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2/40 px-3.5 py-2.5"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium text-ink">{mod.label}</p>
+                              <p className="truncate text-xs text-muted">{mod.desc}</p>
                             </div>
-                            <p
-                              className={cn(
-                                "text-xs",
-                                isCleared ? "text-amber-300/90" : "text-muted/80",
-                              )}
-                            >
-                              {isCleared ? "已标记清空，点击保存后生效" : field.hint}
-                            </p>
+                            <Switch
+                              checked={visible}
+                              onCheckedChange={(checked) => toggleModuleVisibility(mod.id, checked)}
+                              aria-label={`切换显示${mod.label}`}
+                            />
                           </div>
                         );
                       })}
                     </div>
-                  ) : null}
-                </div>
-              );
-            })}
-        </div>
+                  </div>
+                );
+              })}
 
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          {providers
-            .filter((provider) => !(provider.id in PROVIDER_CONFIGS))
-            .map((provider) => (
-              <div
-                key={provider.id}
-                className="flex items-center justify-between rounded-xl border border-line bg-surface/30 px-4 py-2.5"
-              >
-                <div className="min-w-0">
-                  <p className="text-[13px] text-ink">{provider.label}</p>
-                  <p className="truncate text-xs text-muted">
-                    {COMPACT_PROVIDER_NOTES[provider.id] ?? (provider.supports.join(" · ") || "免配置元数据")}
-                  </p>
-                </div>
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2 py-0.5 text-[11px] text-emerald-300">
-                  <CircleDot className="size-2.5" />
-                  可用
-                </span>
+              <div className="flex items-center justify-between border-t border-line pt-4">
+                <span className="text-xs text-muted">调整后点击「保存通用偏好」立即生效。</span>
+                <Button size="sm" variant="accent" onClick={saveGeneralSettings} disabled={savingGeneral}>
+                  {savingGeneral ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Check className="size-3.5" />
+                  )}
+                  保存通用偏好
+                </Button>
               </div>
-            ))}
-        </div>
-      </section>
-
-      <section className="space-y-4">
-        <h2 className="display text-2xl">已关联账号</h2>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <AccountCard
-            label="Steam"
-            account={steamAccount}
-            emptyHint="在导入中心填写 SteamID 关联"
-            href="/archive/import"
-            unlinking={unlinkingProvider === "steam"}
-            onUnlink={() => void unlinkAccount("steam", "Steam")}
-          />
-          <AccountCard
-            label="Bangumi"
-            account={bangumiAccount}
-            emptyHint="在导入中心填写用户名导入"
-            href="/archive/import"
-            unlinking={unlinkingProvider === "bangumi"}
-            onUnlink={() => void unlinkAccount("bangumi", "Bangumi")}
-          />
-        </div>
-      </section>
-
-      <section className="space-y-4">
-        <h2 className="display text-2xl">同步与目标</h2>
-        <div className="divide-y divide-line rounded-xl border border-line bg-surface/40 px-4">
-          <Row label="每日同步 Steam 时长" hint="每日一次，只更新累计时长与成就，不生成日志">
-            <Switch checked={steamDaily} onCheckedChange={setSteamDaily} />
-          </Row>
-          <Row label="每周刷新连载元数据" hint="针对连载中的剧集与新番">
-            <Switch checked={metadataWeekly} onCheckedChange={setMetadataWeekly} />
-          </Row>
-          <Row label="年度阅读目标" hint="用于统计页的阅读进度环">
-            <div className="flex items-center gap-2">
-              <Input
-                type="number"
-                min={0}
-                value={goal}
-                onChange={(event) => setGoal(event.target.value)}
-                className="h-8 w-20 text-right"
-              />
-              <span className="text-xs text-muted">本</span>
             </div>
-          </Row>
-        </div>
-      </section>
+          </section>
+        </TabsContent>
 
-      <section className="space-y-4">
-        <h2 className="display text-2xl">外观</h2>
-        <GlassThemeToggle />
-      </section>
+        <TabsContent value="archive" className="space-y-10">
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 className="display text-2xl">数据源</h2>
+                <p className="mt-1 text-xs text-muted">
+                  API Key 仅保存在服务端并使用 AES-256-GCM 加密入库；待配置数据源默认展开，留空密钥不会被修改。
+                </p>
+              </div>
+              <Button size="sm" variant="accent" onClick={saveArchiveSettings} disabled={savingArchive}>
+                {savingArchive ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Check className="size-3.5" />
+                )}
+                保存兴趣档案设置
+              </Button>
+            </div>
 
-      <section className="space-y-4">
-        <h2 className="display flex items-center gap-2 text-2xl">
-          <ShieldCheck className="size-5" /> 安全
-        </h2>
-        <div className="rounded-xl border border-line bg-surface/40 p-5">
-          <p className="text-xs text-muted">
-            {passwordChanged
-              ? "管理员密码已在本应用中修改过。"
-              : "当前使用环境变量或默认密码，建议在此修改。"}
-          </p>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label>当前密码</Label>
-              <Input
-                type="password"
-                value={currentPassword}
-                onChange={(event) => setCurrentPassword(event.target.value)}
-                autoComplete="current-password"
+            <div className="space-y-2.5">
+              {providers
+                .filter((provider) => provider.id in PROVIDER_CONFIGS)
+                .map((provider) => {
+                  const config = PROVIDER_CONFIGS[provider.id];
+                  const isOpen = Boolean(expanded[provider.id]);
+                  const pendingPatch = collectFieldPatch(config.fields);
+                  const isDirty = Object.keys(pendingPatch).length > 0;
+                  const isSavingThis = savingProvider === provider.id;
+
+                  return (
+                    <div key={provider.id} className="surface-card overflow-hidden">
+                      <div className="flex items-center justify-between gap-3 px-4 py-3">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpanded((prev) => ({ ...prev, [provider.id]: !prev[provider.id] }))
+                          }
+                          aria-expanded={isOpen}
+                          className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm font-medium text-ink">{provider.label}</span>
+                              <span className="hidden truncate text-xs text-muted sm:inline">
+                                {config.description}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 truncate text-xs text-muted sm:hidden">
+                              {config.description}
+                            </p>
+                          </div>
+                          <span
+                            className={cn(
+                              "inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]",
+                              provider.configured || !provider.requiresKey
+                                ? "border-[var(--primitive-success-border)] bg-[var(--primitive-success-surface)] text-[var(--primitive-success)]"
+                                : "border-[var(--primitive-warning-border)] bg-[var(--primitive-warning-surface)] text-[var(--primitive-warning)]",
+                            )}
+                          >
+                            <CircleDot className="size-2.5" />
+                            {provider.configured || !provider.requiresKey ? "可用" : "待配置"}
+                          </span>
+                        </button>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {isDirty ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => void saveProvider(provider)}
+                              disabled={isSavingThis || savingArchive}
+                              className="h-7 px-2.5 text-xs"
+                            >
+                              {isSavingThis ? (
+                                <Loader2 className="size-3 animate-spin" />
+                              ) : (
+                                <Check className="size-3" />
+                              )}
+                              保存
+                            </Button>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpanded((prev) => ({ ...prev, [provider.id]: !prev[provider.id] }))
+                            }
+                            aria-label={isOpen ? `收起 ${provider.label}` : `展开 ${provider.label}`}
+                            className="grid size-7 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+                          >
+                            <ChevronDown
+                              className={cn("size-4 transition-transform duration-200", isOpen && "rotate-180")}
+                            />
+                          </button>
+                        </div>
+                      </div>
+
+                      {isOpen ? (
+                        <div
+                          className={cn(
+                            "grid gap-4 border-t border-line bg-surface-2/30 px-4 py-4",
+                            config.fields.length > 1 && "sm:grid-cols-2",
+                          )}
+                        >
+                          {config.fields.map((field) => {
+                            const rawCurrent = settings[field.key];
+                            const serverValue =
+                              typeof rawCurrent === "string" || typeof rawCurrent === "number"
+                                ? String(rawCurrent)
+                                : "";
+                            const serverConfigured = serverValue.length > 0;
+                            const isCleared = Boolean(cleared[field.key]);
+                            const hasDraft = field.key in drafts;
+                            const inputValue = field.secret
+                              ? (drafts[field.key] ?? "")
+                              : hasDraft
+                                ? drafts[field.key]
+                                : isCleared
+                                  ? ""
+                                  : serverValue;
+                            const isRevealed = Boolean(revealed[field.key]);
+                            const copyTarget = field.secret ? (drafts[field.key] ?? "") : inputValue;
+                            const canClear =
+                              (hasDraft && drafts[field.key].length > 0) ||
+                              (!isCleared && serverConfigured);
+
+                            return (
+                              <div key={field.key} className="space-y-1.5">
+                                <Label
+                                  htmlFor={`setting-${field.key}`}
+                                  className="normal-case tracking-normal text-xs font-medium text-ink"
+                                >
+                                  {field.label}
+                                </Label>
+                                <div className="relative">
+                                  <Input
+                                    id={`setting-${field.key}`}
+                                    type={field.secret && !isRevealed ? "password" : "text"}
+                                    value={inputValue}
+                                    onChange={(event) => {
+                                      const nextVal = event.target.value;
+                                      setCleared((prev) => ({ ...prev, [field.key]: false }));
+                                      setDrafts((prev) => ({ ...prev, [field.key]: nextVal }));
+                                    }}
+                                    placeholder={
+                                      isCleared
+                                        ? "保存后将重置为未配置"
+                                        : field.secret && serverConfigured
+                                          ? serverValue
+                                          : "未配置"
+                                    }
+                                    autoComplete="off"
+                                    className={field.secret ? "pr-24" : "pr-16"}
+                                  />
+                                  <div className="absolute inset-y-0 right-1.5 flex items-center gap-0.5">
+                                    {field.secret ? (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setRevealed((prev) => ({
+                                            ...prev,
+                                            [field.key]: !prev[field.key],
+                                          }))
+                                        }
+                                        title={isRevealed ? "隐藏明文" : "显示明文"}
+                                        aria-label={isRevealed ? "隐藏明文" : "显示明文"}
+                                        className="grid size-7 place-items-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+                                      >
+                                        {isRevealed ? (
+                                          <EyeOff className="size-3.5" />
+                                        ) : (
+                                          <Eye className="size-3.5" />
+                                        )}
+                                      </button>
+                                    ) : null}
+                                    {copyTarget ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => void copyValue(field.key, copyTarget)}
+                                        title="复制"
+                                        aria-label={`复制 ${field.label}`}
+                                        className="grid size-7 place-items-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+                                      >
+                                        {copiedKey === field.key ? (
+                                          <Check className="size-3.5 text-[var(--primitive-success)]" />
+                                        ) : (
+                                          <Copy className="size-3.5" />
+                                        )}
+                                      </button>
+                                    ) : null}
+                                    {isCleared ? (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setCleared((prev) => ({ ...prev, [field.key]: false }))
+                                        }
+                                        title="撤销清除"
+                                        aria-label={`撤销清除 ${field.label}`}
+                                        className="grid size-7 place-items-center rounded-md text-[var(--primitive-warning)] transition-colors hover:bg-surface-2"
+                                      >
+                                        <RotateCcw className="size-3.5" />
+                                      </button>
+                                    ) : canClear ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (hasDraft && drafts[field.key].length > 0) {
+                                            setDrafts((prev) => {
+                                              const next = { ...prev };
+                                              delete next[field.key];
+                                              return next;
+                                            });
+                                          } else if (serverConfigured) {
+                                            setDrafts((prev) => {
+                                              const next = { ...prev };
+                                              delete next[field.key];
+                                              return next;
+                                            });
+                                            setCleared((prev) => ({ ...prev, [field.key]: true }));
+                                          }
+                                        }}
+                                        title="清除配置"
+                                        aria-label={`清除 ${field.label}`}
+                                        className="grid size-7 place-items-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-[var(--apple-red)]"
+                                      >
+                                        <X className="size-3.5" />
+                                      </button>
+                                    ) : null}
+                                  </div>
+                                </div>
+                                <p
+                                  className={cn(
+                                    "text-xs",
+                                    isCleared ? "text-[var(--primitive-warning)]" : "text-muted",
+                                  )}
+                                >
+                                  {isCleared ? "已标记清空，点击保存后生效" : field.hint}
+                                </p>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+            </div>
+
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {providers
+                .filter((provider) => !(provider.id in PROVIDER_CONFIGS))
+                .map((provider) => (
+                  <div
+                    key={provider.id}
+                    className="surface-card flex items-center justify-between px-4 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-medium text-ink">{provider.label}</p>
+                      <p className="truncate text-xs text-muted">
+                        {COMPACT_PROVIDER_NOTES[provider.id] ?? (provider.supports.join(" · ") || "免配置元数据")}
+                      </p>
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--primitive-success-border)] bg-[var(--primitive-success-surface)] px-2 py-0.5 text-[11px] text-[var(--primitive-success)]">
+                      <CircleDot className="size-2.5" />
+                      可用
+                    </span>
+                  </div>
+                ))}
+            </div>
+          </section>
+
+          <section className="space-y-4">
+            <h2 className="display text-2xl">已关联账号</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <AccountCard
+                label="Steam"
+                account={steamAccount}
+                emptyHint="在导入中心填写 SteamID 关联"
+                href="/archive/import"
+                unlinking={unlinkingProvider === "steam"}
+                onUnlink={() => void unlinkAccount("steam", "Steam")}
+              />
+              <AccountCard
+                label="Bangumi"
+                account={bangumiAccount}
+                emptyHint="在导入中心填写用户名导入"
+                href="/archive/import"
+                unlinking={unlinkingProvider === "bangumi"}
+                onUnlink={() => void unlinkAccount("bangumi", "Bangumi")}
               />
             </div>
-            <div className="space-y-1.5">
-              <Label>新密码（至少 6 位）</Label>
-              <Input
-                type="password"
-                value={newPassword}
-                onChange={(event) => setNewPassword(event.target.value)}
-                autoComplete="new-password"
-              />
+          </section>
+
+          <section className="space-y-4">
+            <h2 className="display text-2xl">同步与年度目标</h2>
+            <div className="surface-card divide-y divide-line px-4">
+              <Row label="每日同步 Steam 时长" hint="每日一次，只更新累计时长与成就，不生成日志">
+                <Switch checked={steamDaily} onCheckedChange={setSteamDaily} />
+              </Row>
+              <Row label="每周刷新连载元数据" hint="针对连载中的剧集与新番">
+                <Switch checked={metadataWeekly} onCheckedChange={setMetadataWeekly} />
+              </Row>
+              <Row label="年度阅读目标" hint="用于兴趣档案统计页的阅读进度环">
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="number"
+                    min={0}
+                    value={goal}
+                    onChange={(event) => setGoal(event.target.value)}
+                    className="h-8 w-20 text-right"
+                  />
+                  <span className="text-xs text-muted">本</span>
+                </div>
+              </Row>
             </div>
-          </div>
-          <div className="mt-4 flex justify-end">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={changePassword}
-              disabled={passwordBusy || !currentPassword || newPassword.length < 6}
-            >
-              <KeyRound className="size-3.5" />
-              {passwordBusy ? "更新中…" : "更新密码"}
-            </Button>
-          </div>
-        </div>
-      </section>
+          </section>
+        </TabsContent>
 
-      <ApiTokensPanel initialTokens={apiTokens} />
+        <TabsContent value="security" className="space-y-10">
+          <section className="space-y-4">
+            <div>
+              <h2 className="display flex items-center gap-2 text-2xl">
+                <ShieldCheck className="size-5" /> 管理员密码
+              </h2>
+              <p className="mt-1 text-xs text-muted">
+                修改密码会递增会话版本号并立即吊销全部已签发的旧会话；同时当前会话保持有效。
+              </p>
+            </div>
+            <div className="surface-card p-5">
+              <p className="text-xs text-muted">
+                {passwordChanged
+                  ? "管理员密码已在本应用中修改过。"
+                  : "当前使用环境变量或默认密码，建议在此修改。"}
+              </p>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>当前密码</Label>
+                  <Input
+                    type="password"
+                    value={currentPassword}
+                    onChange={(event) => setCurrentPassword(event.target.value)}
+                    autoComplete="current-password"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>新密码（至少 6 位）</Label>
+                  <Input
+                    type="password"
+                    value={newPassword}
+                    onChange={(event) => setNewPassword(event.target.value)}
+                    autoComplete="new-password"
+                  />
+                </div>
+              </div>
+              <div className="mt-4 flex justify-end">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={changePassword}
+                  disabled={passwordBusy || !currentPassword || newPassword.length < 6}
+                >
+                  <KeyRound className="size-3.5" />
+                  {passwordBusy ? "更新中…" : "更新密码"}
+                </Button>
+              </div>
+            </div>
+          </section>
 
-      <section className="space-y-4">
-        <h2 className="display text-2xl">数据</h2>
-        <div className="rounded-xl border border-line bg-surface/40 p-5">
-          <p className="text-xs leading-relaxed text-muted">
-            所有数据都保存在你自己的 PostgreSQL / PGlite 中。JSON 导出包含全部表（不含密钥），可用于完整备份；
-            CSV 导出适合导入表格或做二次分析。
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <ExportMenuButton format="json" label="导出 JSON" />
-            <ExportMenuButton format="csv" label="导出 CSV" />
-          </div>
-        </div>
-      </section>
+          <ApiTokensPanel initialTokens={apiTokens} />
+        </TabsContent>
+
+        <TabsContent value="data" className="space-y-6">
+          <section className="space-y-4">
+            <div>
+              <h2 className="display text-2xl">全量备份（工作台 + 兴趣档案）</h2>
+              <p className="mt-1 text-xs text-muted">
+                导出包含 M1–M3 全部工作台数据与兴趣档案全部数据的 JSON 备份文件，保存在你自己的数据库体系内可随时迁移恢复。
+              </p>
+            </div>
+
+            <div className="surface-card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <Archive className="size-4 text-[var(--accent)]" />
+                  <p className="text-sm font-medium text-ink">完整工作台 JSON 备份（v3）</p>
+                </div>
+                <p className="text-xs leading-relaxed text-muted">
+                  包含日历待办、Memos、长文档、OKR 目标、项目、习惯打卡、周期复盘、财务流水与预算、物品台账、健康记录、专注与金币商店，以及全部兴趣档案表（不含加密 API Key 与 Token 哈希）。
+                </p>
+              </div>
+              <Button asChild size="sm" variant="accent" className="shrink-0">
+                <a href="/api/export?format=json" download>
+                  <Download className="size-3.5" />
+                  下载全量 JSON
+                </a>
+              </Button>
+            </div>
+          </section>
+
+          <section className="space-y-4">
+            <div>
+              <h2 className="display text-2xl">兴趣档案分库导出</h2>
+              <p className="mt-1 text-xs text-muted">
+                单独导出游戏、影视、动漫或书籍库的 JSON 结构化备份，或导出适合电子表格分析的 CSV 明细表。
+              </p>
+            </div>
+
+            <div className="surface-card p-5">
+              <div className="flex flex-wrap gap-2">
+                <ExportMenuButton format="json" label="按库导出 JSON" />
+                <ExportMenuButton format="csv" label="导出 CSV" />
+              </div>
+            </div>
+          </section>
+        </TabsContent>
+      </Tabs>
 
       <p className="border-t border-line pt-6 text-center text-xs text-muted/70">
-        Anon Life · 个人生活工作台 · 单用户自托管
+        {displayName || "Anon Life"} · 个人生活工作台 · 单用户自托管
       </p>
     </div>
   );
@@ -707,7 +1001,7 @@ function ExportMenuButton({ format, label }: { format: "json" | "csv"; label: st
       <DropdownMenuContent align="start" className="w-48">
         <DropdownMenuItem asChild>
           <a href={`/api/export?format=${format}`} download>
-            导出全部数据
+            {format === "json" ? "导出全量备份（含工作台）" : "导出全部档案 CSV"}
           </a>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
@@ -761,9 +1055,9 @@ function AccountCard({
   const [confirming, setConfirming] = useState(false);
 
   return (
-    <div className="rounded-xl border border-line bg-surface/40 p-4">
+    <div className="surface-card p-4">
       <div className="flex items-center justify-between">
-        <span className="text-[13px]">{label}</span>
+        <span className="text-[13px] font-medium">{label}</span>
         <Badge variant={account ? "section" : "outline"}>{account ? "已关联" : "未关联"}</Badge>
       </div>
       {account ? (
@@ -771,7 +1065,15 @@ function AccountCard({
           <div className="flex items-center gap-2.5">
             {account.avatarUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={imageSrc(account.avatarUrl)} alt="" className="size-8 rounded-full border border-line" />
+              <img
+                src={imageSrc(account.avatarUrl)}
+                alt=""
+                width={32}
+                height={32}
+                loading="lazy"
+                decoding="async"
+                className="size-8 rounded-full border border-line"
+              />
             ) : (
               <span className="grid size-8 place-items-center rounded-full border border-line">
                 <UserRound className="size-3.5 text-muted" />
@@ -784,7 +1086,7 @@ function AccountCard({
           </div>
 
           <div className="flex items-center justify-between gap-2 border-t border-line/60 pt-2.5">
-            <span className="text-xs text-muted/80">仅解除账号绑定，不会删除已导入记录</span>
+            <span className="text-xs text-muted">仅解除账号绑定，不会删除已导入记录</span>
             {confirming ? (
               <div className="flex shrink-0 items-center gap-1.5">
                 <Button
@@ -800,13 +1102,13 @@ function AccountCard({
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
+                  variant="danger"
                   disabled={unlinking}
                   onClick={() => {
                     setConfirming(false);
                     onUnlink();
                   }}
-                  className="h-7 border-rose-400/40 px-2 text-[11px] text-rose-300 hover:bg-rose-400/10"
+                  className="h-7 px-2 text-[11px]"
                 >
                   {unlinking ? <Loader2 className="size-3 animate-spin" /> : null}
                   确认解除
@@ -819,7 +1121,7 @@ function AccountCard({
                 variant="outline"
                 disabled={unlinking}
                 onClick={() => setConfirming(true)}
-                className="h-7 shrink-0 px-2.5 text-[11px] text-muted hover:text-rose-300"
+                className="h-7 shrink-0 px-2.5 text-[11px] text-muted hover:text-[var(--apple-red)]"
               >
                 {unlinking ? <Loader2 className="size-3 animate-spin" /> : <Unplug className="size-3" />}
                 解除关联

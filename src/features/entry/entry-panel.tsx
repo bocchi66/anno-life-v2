@@ -54,13 +54,14 @@ export function EntryPanel({
   const [finishedAt, setFinishedAt] = useState(toDateOnly(entry.finishedAt));
   const [unknownDate, setUnknownDate] = useState(false);
   const previousDates = useRef<{ startedAt: string; finishedAt: string } | null>(null);
+  const hasReleaseDateProp = releaseDate !== undefined;
   const propReleaseDay = toDateOnly(releaseDate);
   const [resolvedReleaseDay, setResolvedReleaseDay] = useState("");
   const [releaseLoading, setReleaseLoading] = useState(false);
   const releaseDay = propReleaseDay || resolvedReleaseDay;
 
   useEffect(() => {
-    if (propReleaseDay) {
+    if (hasReleaseDateProp) {
       setResolvedReleaseDay("");
       setReleaseLoading(false);
       return;
@@ -79,7 +80,7 @@ export function EntryPanel({
     return () => {
       cancelled = true;
     };
-  }, [entry.id, propReleaseDay]);
+  }, [entry.id, hasReleaseDateProp]);
   const [completion, setCompletion] = useState(entry.completion ?? "none");
   const [platform, setPlatform] = useState(entry.platform ?? "");
   const [note, setNote] = useState(entry.privateNote ?? "");

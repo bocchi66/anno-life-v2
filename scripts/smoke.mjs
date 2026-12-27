@@ -39,10 +39,11 @@ async function visit(path) {
   const status = response?.status() ?? 0;
   await page.waitForTimeout(600);
   const title = await page.title();
-  if (status !== 200 || !title.includes("Anon Life")) {
-    failures.push(`${path} → ${status} "${title}"`);
+  const actualPath = new URL(page.url()).pathname;
+  if (status !== 200 || !title.includes("Anon Life") || actualPath !== path) {
+    failures.push(`${path} → ${status} (${actualPath}) "${title}"`);
   }
-  console.log(`${status === 200 ? "✓" : "✗"} ${path} ${title}`);
+  console.log(`${status === 200 && actualPath === path ? "✓" : "✗"} ${path} ${title}`);
 }
 
 await page.goto(`${BASE}/login`);
@@ -53,6 +54,10 @@ await page.waitForURL((url) => url.pathname === "/", { timeout: 20000 });
 for (const path of [
   "/",
   "/tasks",
+  "/calendar",
+  "/timeline",
+  "/stats",
+  `/stats/${new Date().getFullYear()}`,
   "/memos",
   "/memos/docs",
   "/goals",

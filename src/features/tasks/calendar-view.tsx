@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Plus, Repeat } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn, todayISO, toDateOnly } from "@/lib/utils";
@@ -44,21 +44,6 @@ function getTaskHour(task: TaskItem): number | null {
   return Math.min(23, Math.max(6, d.getHours()));
 }
 
-function findCalendarDateFromPoint(clientX: number, clientY: number): string | null {
-  if (typeof document === "undefined") return null;
-  const elements = document.elementsFromPoint(clientX, clientY);
-  for (const el of elements) {
-    if (el instanceof HTMLElement && el.dataset.calendarDate) {
-      return el.dataset.calendarDate;
-    }
-    const closest = el instanceof Element ? el.closest<HTMLElement>("[data-calendar-date]") : null;
-    if (closest?.dataset.calendarDate) {
-      return closest.dataset.calendarDate;
-    }
-  }
-  return null;
-}
-
 export function CalendarView({
   tasks,
   onSelectTask,
@@ -88,6 +73,9 @@ export function CalendarView({
 
   const resizeRef = useRef<ResizeState | null>(null);
   const suppressClickRef = useRef(false);
+  const cachedCellRectsRef = useRef<Array<{ ymd: string; left: number; right: number; top: number; bottom: number }>>([]);
+  const moveRafRef = useRef<number | null>(null);
+  const pendingPointRef = useRef<{ x: number; y: number } | null>(null);
   const onUpdateDateRangeRef = useRef(onUpdateDateRange);
   onUpdateDateRangeRef.current = onUpdateDateRange;
 
@@ -97,10 +85,30 @@ export function CalendarView({
     document.body.style.cursor = "ew-resize";
     document.body.style.userSelect = "none";
 
-    function handlePointerMove(event: PointerEvent) {
+    // Cache all day cell bounding rects once at drag start so pointermove avoids layout queries.
+    const cells = document.querySelectorAll<HTMLElement>("[data-calendar-date]");
+    const rects: Array<{ ymd: string; left: number; right: number; top: number; bottom: number }> = [];
+    cells.forEach((el) => {
+      const ymd = el.dataset.calendarDate;
+      if (!ymd) return;
+      const r = el.getBoundingClientRect();
+      rects.push({ ymd, left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+    });
+    cachedCellRectsRef.current = rects;
+
+    function hitTestDate(clientX: number, clientY: number): string | null {
+      for (const rect of cachedCellRectsRef.current) {
+        if (clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom) {
+          return rect.ymd;
+        }
+      }
+      return null;
+    }
+
+    function applyHoverPoint(clientX: number, clientY: number) {
       const current = resizeRef.current;
       if (!current) return;
-      const hoveredYmd = findCalendarDateFromPoint(event.clientX, event.clientY);
+      const hoveredYmd = hitTestDate(clientX, clientY);
       if (!hoveredYmd) return;
 
       const nextStart =
@@ -122,7 +130,23 @@ export function CalendarView({
       setResizeState(updated);
     }
 
+    function handlePointerMove(event: PointerEvent) {
+      pendingPointRef.current = { x: event.clientX, y: event.clientY };
+      if (moveRafRef.current !== null) return;
+      moveRafRef.current = requestAnimationFrame(() => {
+        moveRafRef.current = null;
+        const pt = pendingPointRef.current;
+        if (pt) applyHoverPoint(pt.x, pt.y);
+      });
+    }
+
     function finishResize() {
+      if (moveRafRef.current !== null) {
+        cancelAnimationFrame(moveRafRef.current);
+        moveRafRef.current = null;
+      }
+      pendingPointRef.current = null;
+      cachedCellRectsRef.current = [];
       const finalState = resizeRef.current;
       resizeRef.current = null;
       setResizeState(null);
@@ -151,6 +175,11 @@ export function CalendarView({
     window.addEventListener("pointerup", finishResize);
     window.addEventListener("pointercancel", finishResize);
     return () => {
+      if (moveRafRef.current !== null) {
+        cancelAnimationFrame(moveRafRef.current);
+        moveRafRef.current = null;
+      }
+      cachedCellRectsRef.current = [];
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
       window.removeEventListener("pointermove", handlePointerMove);
@@ -211,59 +240,115 @@ export function CalendarView({
     else setAnchorYmd((prev) => addDaysYmd(prev, dir));
   }
 
-  function startEdgeResize(
-    event: React.PointerEvent,
-    task: TaskItem,
-    edge: "start" | "end",
-  ) {
-    event.stopPropagation();
-    event.preventDefault();
-    const span = getTaskDateSpan(task);
-    if (!span) return;
-    const initial: ResizeState = {
-      taskId: task.id,
-      edge,
-      origStart: span.start,
-      origEnd: span.end,
-      currentStart: span.start,
-      currentEnd: span.end,
-    };
-    resizeRef.current = initial;
-    setResizeState(initial);
-  }
-
-  function startTaskDrag(
-    event: React.DragEvent<HTMLElement>,
-    task: TaskItem,
-    barStartYmd: string,
-    barColSpan: number,
-  ) {
-    if (resizeRef.current) {
+  const startEdgeResize = useCallback(
+    (event: React.PointerEvent, task: TaskItem, edge: "start" | "end") => {
+      event.stopPropagation();
       event.preventDefault();
-      return;
+      const span = getTaskDateSpan(task);
+      if (!span) return;
+      const initial: ResizeState = {
+        taskId: task.id,
+        edge,
+        origStart: span.start,
+        origEnd: span.end,
+        currentStart: span.start,
+        currentEnd: span.end,
+      };
+      resizeRef.current = initial;
+      setResizeState(initial);
+    },
+    [],
+  );
+
+  const startTaskDrag = useCallback(
+    (
+      event: React.DragEvent<HTMLElement>,
+      task: TaskItem,
+      barStartYmd: string,
+      barColSpan: number,
+    ) => {
+      if (resizeRef.current) {
+        event.preventDefault();
+        return;
+      }
+      event.stopPropagation();
+      const rect = event.currentTarget.getBoundingClientRect();
+      const relX =
+        rect.width > 0 ? Math.max(0, Math.min(0.999, (event.clientX - rect.left) / rect.width)) : 0;
+      const dayOffset = Math.floor(relX * barColSpan);
+      const originDate = addDaysYmd(barStartYmd, dayOffset);
+      event.dataTransfer.setData("text/task-id", task.id);
+      event.dataTransfer.setData("text/task-origin-date", originDate);
+      event.dataTransfer.effectAllowed = "move";
+    },
+    [],
+  );
+
+  const handleDrop = useCallback(
+    (event: React.DragEvent, targetDate: string, targetHour?: number) => {
+      event.preventDefault();
+      setDragOverKey(null);
+      const taskId = event.dataTransfer.getData("text/task-id");
+      const originDate = event.dataTransfer.getData("text/task-origin-date") || undefined;
+      if (taskId) onReschedule(taskId, targetDate, targetHour, originDate);
+    },
+    [onReschedule],
+  );
+
+  const handleSafeSelect = useCallback(
+    (task: TaskItem) => {
+      if (suppressClickRef.current || resizeRef.current) return;
+      onSelectTask(task);
+    },
+    [onSelectTask],
+  );
+
+  const weekModels = useMemo(() => {
+    return monthWeeks.map((weekCells, weekIdx) => {
+      const weekDays = weekCells.map((c) => c.ymd);
+      const weekKey = weekDays[0] ?? String(weekIdx);
+      const placed = packWeekTaskLanes(effectiveTasks, weekDays);
+      const totalLaneCount = placed.reduce((max, item) => Math.max(max, item.lane + 1), 0);
+      const hasOverflow = totalLaneCount > MAX_MONTH_LANES;
+      const overflowByCol = Array.from({ length: 7 }, (_, col) =>
+        placed.filter(
+          (item) =>
+            item.lane >= MAX_MONTH_LANES &&
+            col >= item.colStart &&
+            col < item.colStart + item.colSpan,
+        ).length,
+      );
+      return {
+        weekCells,
+        weekDays,
+        weekKey,
+        placed,
+        totalLaneCount,
+        hasOverflow,
+        overflowByCol,
+      };
+    });
+  }, [effectiveTasks, monthWeeks]);
+
+  const hourlyTasksByCell = useMemo(() => {
+    if (zoom === "month") return new Map<string, TaskItem[]>();
+    const map = new Map<string, TaskItem[]>();
+    const daySet = new Set(visibleDays);
+    for (const t of effectiveTasks) {
+      if (t.status === "cancelled") continue;
+      const hour = getTaskHour(t);
+      if (hour === null) continue;
+      const span = getTaskDateSpan(t);
+      if (span && span.start !== span.end) continue;
+      const taskDay = span?.start || (t.startAt ? toDateOnly(t.startAt) : "");
+      if (!taskDay || !daySet.has(taskDay)) continue;
+      const cellKey = `${taskDay}-${hour}`;
+      const list = map.get(cellKey) ?? [];
+      list.push(t);
+      map.set(cellKey, list);
     }
-    event.stopPropagation();
-    const rect = event.currentTarget.getBoundingClientRect();
-    const relX = rect.width > 0 ? Math.max(0, Math.min(0.999, (event.clientX - rect.left) / rect.width)) : 0;
-    const dayOffset = Math.floor(relX * barColSpan);
-    const originDate = addDaysYmd(barStartYmd, dayOffset);
-    event.dataTransfer.setData("text/task-id", task.id);
-    event.dataTransfer.setData("text/task-origin-date", originDate);
-    event.dataTransfer.effectAllowed = "move";
-  }
-
-  function handleDrop(event: React.DragEvent, targetDate: string, targetHour?: number) {
-    event.preventDefault();
-    setDragOverKey(null);
-    const taskId = event.dataTransfer.getData("text/task-id");
-    const originDate = event.dataTransfer.getData("text/task-origin-date") || undefined;
-    if (taskId) onReschedule(taskId, targetDate, targetHour, originDate);
-  }
-
-  function handleSafeSelect(task: TaskItem) {
-    if (suppressClickRef.current || resizeRef.current) return;
-    onSelectTask(task);
-  }
+    return map;
+  }, [effectiveTasks, visibleDays, zoom]);
 
   const topAllDayTasks = useMemo(
     () =>
@@ -349,28 +434,14 @@ export function CalendarView({
           </div>
 
           <div className="divide-y divide-line">
-            {monthWeeks.map((weekCells, weekIdx) => {
-              const weekDays = weekCells.map((c) => c.ymd);
-              const weekKey = weekDays[0] ?? String(weekIdx);
+            {weekModels.map(({ weekCells, weekDays, weekKey, placed, totalLaneCount, hasOverflow, overflowByCol }) => {
               const isExpanded = Boolean(expandedWeeks[weekKey]);
-              const placed = packWeekTaskLanes(effectiveTasks, weekDays);
-              const totalLaneCount = placed.reduce((max, item) => Math.max(max, item.lane + 1), 0);
-              const hasOverflow = totalLaneCount > MAX_MONTH_LANES;
               const visibleBars = isExpanded
                 ? placed
                 : placed.filter((item) => item.lane < MAX_MONTH_LANES);
               const visibleLaneCount = isExpanded
                 ? totalLaneCount
                 : Math.min(totalLaneCount, MAX_MONTH_LANES);
-
-              const overflowByCol = Array.from({ length: 7 }, (_, col) =>
-                placed.filter(
-                  (item) =>
-                    item.lane >= MAX_MONTH_LANES &&
-                    col >= item.colStart &&
-                    col < item.colStart + item.colSpan,
-                ).length,
-              );
 
               const rowHeight = Math.max(
                 MONTH_BASE_MIN_HEIGHT,
@@ -604,15 +675,7 @@ export function CalendarView({
                   </div>
                   {visibleDays.map((ymd) => {
                     const cellKey = `${ymd}-${hour}`;
-                    const timedTasks = effectiveTasks.filter((t) => {
-                      if (t.status === "cancelled") return false;
-                      if (getTaskHour(t) !== hour) return false;
-                      const span = getTaskDateSpan(t);
-                      if (span && span.start !== span.end) return false;
-                      const taskDay =
-                        span?.start || (t.startAt ? toDateOnly(t.startAt) : "");
-                      return taskDay === ymd;
-                    });
+                    const timedTasks = hourlyTasksByCell.get(cellKey) ?? [];
                     return (
                       <div
                         key={cellKey}
@@ -674,7 +737,7 @@ export function CalendarView({
   );
 }
 
-function CalendarTaskBar({
+const CalendarTaskBar = memo(function CalendarTaskBar({
   item,
   weekDays,
   isResizingThis,
@@ -781,4 +844,4 @@ function CalendarTaskBar({
       ) : null}
     </div>
   );
-}
+});

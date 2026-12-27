@@ -153,28 +153,42 @@ async function hydrateHabits(
     ...new Set(habitRows.map((h) => h.areaId).filter((id): id is string => Boolean(id))),
   ];
 
+  interface CompactHabitLog {
+    habitId: string;
+    logDate: string;
+    count: number;
+    note: string | null;
+  }
+
+  const recentDates = Array.from({ length: 84 }, (_, idx) =>
+    addDaysYmdUtc(todayYmd, idx - 83),
+  );
+  const recentStart = recentDates[0] ?? todayYmd;
+
   const [areaRows, logRows] = await Promise.all([
     areaIds.length
       ? db.select().from(schema.focusAreas).where(inArray(schema.focusAreas.id, areaIds))
       : Promise.resolve([]),
     db
-      .select()
+      .select({
+        habitId: schema.habitLogs.habitId,
+        logDate: sql<string>`${schema.habitLogs.logDate}::text`,
+        count: schema.habitLogs.count,
+        note: sql<string | null>`CASE WHEN ${schema.habitLogs.logDate} >= ${recentStart} THEN ${schema.habitLogs.note} ELSE NULL END`,
+      })
       .from(schema.habitLogs)
       .where(inArray(schema.habitLogs.habitId, habitIds))
       .orderBy(asc(schema.habitLogs.logDate)),
   ]);
 
   const areaMap = new Map(areaRows.map((a) => [a.id, a]));
-  const logsByHabit = new Map<string, HabitLog[]>();
+  const logsByHabit = new Map<string, CompactHabitLog[]>();
   for (const log of logRows) {
     const list = logsByHabit.get(log.habitId) ?? [];
     list.push(log);
     logsByHabit.set(log.habitId, list);
   }
 
-  const recentDates = Array.from({ length: 84 }, (_, idx) =>
-    addDaysYmdUtc(todayYmd, idx - 83),
-  );
   const weekStart = startOfWeekMondayUtc(todayYmd);
   const weekEnd = addDaysYmdUtc(weekStart, 6);
   const date30Start = addDaysYmdUtc(todayYmd, -29);
@@ -183,7 +197,7 @@ async function hydrateHabits(
   return habitRows.map((habit) => {
     const logs = logsByHabit.get(habit.id) ?? [];
     const target = Math.max(1, habit.targetPerPeriod || 1);
-    const logByDate = new Map<string, HabitLog>();
+    const logByDate = new Map<string, CompactHabitLog>();
     const dateCounts = new Map<string, number>();
 
     let weekCount = 0;
@@ -191,7 +205,10 @@ async function hydrateHabits(
     let sum28 = 0;
 
     for (const log of logs) {
-      const ymd = toDateOnly(log.logDate);
+      const ymd =
+        typeof log.logDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(log.logDate)
+          ? log.logDate
+          : toDateOnly(log.logDate);
       if (!ymd) continue;
       logByDate.set(ymd, log);
       dateCounts.set(ymd, log.count);
@@ -367,13 +384,10 @@ export async function deleteHabitCheckIn(
   return { deleted: deletedRows.length > 0, habit: hydrated };
 }
 
-export async function getHabitOverviewStats(
+export function computeHabitOverviewStats(
+  active: HabitWithProgress[],
   todayYmd = todayISO(),
-  dbArg?: DB,
-): Promise<HabitOverviewStats> {
-  const db = dbArg ?? (await getDb());
-  const active = await listHabitsWithProgress({ includeArchived: false, todayYmd }, db);
-
+): HabitOverviewStats {
   const recentDates = Array.from({ length: 84 }, (_, idx) =>
     addDaysYmdUtc(todayYmd, idx - 83),
   );
@@ -415,4 +429,13 @@ export async function getHabitOverviewStats(
     avgRate30d,
     heatmap,
   };
+}
+
+export async function getHabitOverviewStats(
+  todayYmd = todayISO(),
+  dbArg?: DB,
+): Promise<HabitOverviewStats> {
+  const db = dbArg ?? (await getDb());
+  const active = await listHabitsWithProgress({ includeArchived: false, todayYmd }, db);
+  return computeHabitOverviewStats(active, todayYmd);
 }

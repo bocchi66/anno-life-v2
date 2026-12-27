@@ -57,10 +57,10 @@ export function MonthlyCompletionsChart({
           iconSize={7}
           wrapperStyle={{ fontSize: 12, color: "var(--muted)", paddingTop: 8 }}
         />
-        <Bar dataKey="games" name="游戏" stackId="a" fill={SECTION_ACCENT.games} radius={[0, 0, 0, 0]} />
-        <Bar dataKey="movies" name="影视" stackId="a" fill={SECTION_ACCENT.movies} />
-        <Bar dataKey="anime" name="动漫" stackId="a" fill={SECTION_ACCENT.anime} />
-        <Bar dataKey="books" name="书籍" stackId="a" fill={SECTION_ACCENT.books} radius={[3, 3, 0, 0]} />
+        <Bar dataKey="games" name="游戏" stackId="a" fill={SECTION_ACCENT.games} radius={[0, 0, 0, 0]} isAnimationActive={false} />
+        <Bar dataKey="movies" name="影视" stackId="a" fill={SECTION_ACCENT.movies} isAnimationActive={false} />
+        <Bar dataKey="anime" name="动漫" stackId="a" fill={SECTION_ACCENT.anime} isAnimationActive={false} />
+        <Bar dataKey="books" name="书籍" stackId="a" fill={SECTION_ACCENT.books} radius={[3, 3, 0, 0]} isAnimationActive={false} />
       </BarChart>
     </ResponsiveContainer>
   );
@@ -86,6 +86,7 @@ export function ActivityChart({ data }: { data: Array<{ label: string; minutes: 
           stroke="var(--accent)"
           strokeWidth={1.5}
           fill="url(#activityFill)"
+          isAnimationActive={false}
         />
       </AreaChart>
     </ResponsiveContainer>
@@ -104,7 +105,7 @@ export function RatingDistributionChart({
         <XAxis dataKey="label" {...AXIS} />
         <YAxis allowDecimals={false} width={24} {...AXIS} />
         <Tooltip {...TOOLTIP_PROPS} formatter={(value) => [`${Number(value ?? 0)} 个`, "数量"]} />
-        <Bar dataKey="value" fill="var(--accent)" radius={[3, 3, 0, 0]} />
+        <Bar dataKey="value" fill="var(--accent)" radius={[3, 3, 0, 0]} isAnimationActive={false} />
       </BarChart>
     </ResponsiveContainer>
   );
@@ -123,6 +124,7 @@ export function GenrePie({ data }: { data: Array<{ name: string; value: number }
           paddingAngle={2}
           stroke="var(--surface)"
           strokeWidth={2}
+          isAnimationActive={false}
         >
           {data.map((entry, index) => (
             <Cell key={entry.name} fill={CHART_COLORS[index % CHART_COLORS.length]} />
@@ -147,7 +149,7 @@ export function DecadeChart({ data }: { data: Array<{ label: string; value: numb
         <XAxis type="number" allowDecimals={false} {...AXIS} />
         <YAxis type="category" dataKey="label" width={44} {...AXIS} />
         <Tooltip {...TOOLTIP_PROPS} formatter={(value) => [`${Number(value ?? 0)} 个`, "数量"]} />
-        <Bar dataKey="value" fill="var(--section)" radius={[0, 3, 3, 0]} />
+        <Bar dataKey="value" fill="var(--section)" radius={[0, 3, 3, 0]} isAnimationActive={false} />
       </BarChart>
     </ResponsiveContainer>
   );
@@ -160,7 +162,7 @@ export function MinutesLine({ data }: { data: Array<{ label: string; minutes: nu
         <XAxis dataKey="label" {...AXIS} interval={1} />
         <YAxis width={28} {...AXIS} />
         <Tooltip {...TOOLTIP_PROPS} formatter={(value) => [`${Number(value ?? 0)} 分钟`, "阅读时长"]} />
-        <Line type="monotone" dataKey="minutes" stroke={SECTION_ACCENT.books} strokeWidth={1.5} dot={false} />
+        <Line type="monotone" dataKey="minutes" stroke={SECTION_ACCENT.books} strokeWidth={1.5} dot={false} isAnimationActive={false} />
       </LineChart>
     </ResponsiveContainer>
   );

@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { fail, handleRouteError, ok, readJson } from "@/lib/api";
+import { invalidateArchiveCaches } from "@/lib/perf-cache";
 import { entryUpdateSchema, isUuid } from "@/lib/validation";
 import { statusLabel } from "@/lib/media";
 import { todayISO } from "@/lib/utils";
@@ -93,6 +94,7 @@ export async function PATCH(request: Request, ctx: Ctx) {
     }
 
     const updated = await loadEntry(id);
+    invalidateArchiveCaches(db);
     return ok(updated);
   } catch (error) {
     return handleRouteError(error);
@@ -107,6 +109,7 @@ export async function DELETE(_request: Request, ctx: Ctx) {
     if (!existing) return fail("NOT_FOUND", "条目不存在", 404);
     const db = await getDb();
     await db.delete(schema.items).where(eq(schema.items.id, existing.item.id));
+    invalidateArchiveCaches(db);
     return ok({ deleted: true });
   } catch (error) {
     return handleRouteError(error);

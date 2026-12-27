@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LoginForm } from "@/features/auth/login-form";
 import { passwordIsDefaultAsync } from "@/lib/password";
+import { getWorkbenchPreferences } from "@/lib/settings";
+import { DEFAULT_WORKBENCH_PREFERENCES } from "@/lib/workbench-prefs";
 
 export const metadata: Metadata = { title: "登录" };
 export const dynamic = "force-dynamic";
@@ -19,7 +21,10 @@ export default async function LoginPage({
   searchParams: Promise<{ next?: string }>;
 }) {
   const { next } = await searchParams;
-  const isDefault = await passwordIsDefaultAsync();
+  const [isDefault, prefs] = await Promise.all([
+    passwordIsDefaultAsync(),
+    getWorkbenchPreferences().catch(() => DEFAULT_WORKBENCH_PREFERENCES),
+  ]);
 
   return (
     <main className="relative flex min-h-screen flex-col overflow-hidden bg-bg lg:flex-row">
@@ -38,7 +43,7 @@ export default async function LoginPage({
           </p>
 
           <div className="mt-10 max-w-sm">
-            <LoginForm next={next} hint={isDefault ? "anonlife" : null} />
+            <LoginForm next={next} defaultHome={prefs.defaultHome} hint={isDefault ? "anonlife" : null} />
           </div>
 
           <div className="mt-10 flex flex-wrap gap-x-6 gap-y-2 font-mono text-[11px] uppercase tracking-[0.18em] text-muted/75">

@@ -1,6 +1,17 @@
-import { eq, inArray } from "drizzle-orm";
+import { cache } from "react";
+import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { decryptSecret, encryptSecret, maskSecret } from "./crypto";
+import { getPerfBucket, invalidateSettingsCache } from "./perf-cache";
+import {
+  parseHiddenModules,
+  resolveDefaultHomePath,
+  resolveDisplayName,
+  type WorkbenchPreferences,
+} from "./workbench-prefs";
+
+const withRequestCache = <T extends (...args: never[]) => unknown>(fn: T): T =>
+  typeof cache === "function" ? cache(fn) : fn;
 
 export const SECRET_SETTING_KEYS = new Set([
   "tmdb.token",
@@ -15,6 +26,9 @@ export const SETTING_DEFAULTS: Record<string, string | number | boolean> = {
   "app.imageDir": "public/covers",
   "app.defaultSection": "games",
   "app.theme": "dark",
+  "workbench.defaultHome": "/",
+  "workbench.sidebarArchiveOpen": false,
+  "workbench.hiddenModules": "",
   "reading.goal": 0,
   "sync.steamDaily": true,
   "sync.metadataWeekly": true,
@@ -60,26 +74,38 @@ function encode(key: string, value: string | number | boolean): RawValue {
   return { v: value };
 }
 
-export async function getSettings(keys?: string[]): Promise<SettingsMap> {
+async function loadStoredSettingsMap(): Promise<Map<string, string | number | boolean>> {
   const db = await getDb();
-  const rows = keys?.length
-    ? await db.select().from(schema.settings).where(inArray(schema.settings.key, keys))
-    : await db.select().from(schema.settings);
+  const bucket = getPerfBucket(db, true);
+  if (bucket.allSettings) {
+    return bucket.allSettings as Map<string, string | number | boolean>;
+  }
 
-  const stored: SettingsMap = {};
+  const genBefore = bucket.settingsGen;
+  const rows = await db.select().from(schema.settings);
+  const stored = new Map<string, string | number | boolean>();
   for (const row of rows) {
     if (row.key.startsWith("security.")) continue;
     const value = decode(row.key, row.value);
-    if (value !== undefined) stored[row.key] = value;
+    if (value !== undefined) stored.set(row.key, value);
   }
+  if (bucket.settingsGen === genBefore) {
+    bucket.allSettings = stored;
+  }
+  return stored;
+}
+
+export async function getSettings(keys?: string[]): Promise<SettingsMap> {
+  const storedMap = await loadStoredSettingsMap();
 
   const result: SettingsMap = {};
   for (const [key, fallback] of Object.entries(SETTING_DEFAULTS)) {
     if (keys && !keys.includes(key)) continue;
     const envValue = ENV_FALLBACKS[key];
-    result[key] = stored[key] ?? (envValue || fallback);
+    result[key] = storedMap.get(key) ?? (envValue || fallback);
   }
-  for (const [key, value] of Object.entries(stored)) {
+  for (const [key, value] of storedMap.entries()) {
+    if (keys && !keys.includes(key)) continue;
     if (!(key in result)) result[key] = value;
   }
   return result;
@@ -94,16 +120,22 @@ export async function getSetting<T extends string | number | boolean>(
 }
 
 export async function setSettings(patch: SettingsMap): Promise<void> {
+  const entries = Object.entries(patch);
+  if (entries.length === 0) return;
   const db = await getDb();
-  for (const [key, value] of Object.entries(patch)) {
-    await db
-      .insert(schema.settings)
-      .values({ key, value: encode(key, value), updatedAt: new Date() })
-      .onConflictDoUpdate({
-        target: schema.settings.key,
-        set: { value: encode(key, value), updatedAt: new Date() },
-      });
-  }
+  const now = new Date();
+  await Promise.all(
+    entries.map(([key, value]) =>
+      db
+        .insert(schema.settings)
+        .values({ key, value: encode(key, value), updatedAt: now })
+        .onConflictDoUpdate({
+          target: schema.settings.key,
+          set: { value: encode(key, value), updatedAt: now },
+        }),
+    ),
+  );
+  invalidateSettingsCache(db);
 }
 
 /** Never expose secrets to the client: only masked previews + configured flags. */
@@ -150,4 +182,20 @@ export async function getProviderCredentials(): Promise<ProviderCredentials> {
 export async function deleteSetting(key: string): Promise<void> {
   const db = await getDb();
   await db.delete(schema.settings).where(eq(schema.settings.key, key));
+  invalidateSettingsCache(db);
 }
+
+export const getWorkbenchPreferences = withRequestCache(async (): Promise<WorkbenchPreferences> => {
+  const values = await getSettings([
+    "app.displayName",
+    "workbench.defaultHome",
+    "workbench.sidebarArchiveOpen",
+    "workbench.hiddenModules",
+  ]);
+  return {
+    displayName: resolveDisplayName(values["app.displayName"]),
+    defaultHome: resolveDefaultHomePath(values["workbench.defaultHome"]),
+    sidebarArchiveOpen: Boolean(values["workbench.sidebarArchiveOpen"]),
+    hiddenModules: parseHiddenModules(values["workbench.hiddenModules"]),
+  };
+});

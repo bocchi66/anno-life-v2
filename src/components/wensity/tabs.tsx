@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import { Tabs as BaseTabs } from "@base-ui/react/tabs";
-import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { cn } from "@/lib/utils";
 
 export type TabsVariant = "default" | "underline" | "pills" | "segmented" | "vertical";
@@ -32,7 +31,6 @@ type TabsContextValue = {
   variant: TabsVariant;
   size: TabsSize;
   activeValue: string | null;
-  layoutId: string;
 };
 
 const TabsContext = React.createContext<TabsContextValue | null>(null);
@@ -67,7 +65,7 @@ const triggerBase = cn(
   "relative isolate inline-flex shrink-0 items-center justify-center whitespace-nowrap",
   "font-medium leading-none tracking-[-0.01em] select-none touch-manipulation",
   "rounded-[var(--primitive-radius-item)] outline-none cursor-default",
-  "transition-[color,background-color] duration-[var(--primitive-motion-fast)] ease-[var(--primitive-ease,cubic-bezier(0.23,1,0.32,1))]",
+  "transition-[color,background-color,box-shadow] duration-[var(--primitive-motion-fast)] ease-[var(--primitive-ease,cubic-bezier(0.23,1,0.32,1))]",
   "motion-reduce:transition-none",
   "focus-visible:ring-2 focus-visible:ring-[var(--primitive-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--background)]",
   "data-disabled:pointer-events-none data-disabled:opacity-45",
@@ -77,31 +75,29 @@ const triggerBase = cn(
 function triggerVariantClasses(variant: TabsVariant, isActive: boolean): string {
   switch (variant) {
     case "default":
-      return isActive ? "text-[var(--foreground)]" : "text-[var(--muted-foreground)]";
+      return isActive
+        ? "text-[var(--foreground)]"
+        : "text-[var(--muted-foreground)] hover:bg-[var(--primitive-surface-hover)] hover:text-[var(--foreground)]";
     case "underline":
-      return isActive ? "text-[var(--foreground)] rounded-none" : "text-[var(--muted-foreground)] rounded-none";
+      return isActive
+        ? "text-[var(--foreground)] rounded-none"
+        : "text-[var(--muted-foreground)] rounded-none hover:text-[var(--foreground)]";
     case "pills":
-      return isActive ? "text-[var(--foreground)] rounded-full" : "text-[var(--muted-foreground)] rounded-full";
+      return isActive
+        ? "text-[var(--foreground)] rounded-full"
+        : "text-[var(--muted-foreground)] rounded-full hover:bg-[var(--primitive-surface-hover)] hover:text-[var(--foreground)]";
     case "segmented":
-      return isActive ? "text-[var(--foreground)] z-[1]" : "text-[var(--muted-foreground)] z-[1]";
+      return isActive
+        ? "text-[var(--foreground)] z-[1]"
+        : "text-[var(--muted-foreground)] z-[1] hover:bg-[var(--primitive-surface-hover)] hover:text-[var(--foreground)]";
     case "vertical":
       return isActive
         ? "text-[var(--foreground)] justify-start rounded-none"
-        : "text-[var(--muted-foreground)] justify-start rounded-none";
+        : "text-[var(--muted-foreground)] justify-start rounded-none hover:bg-[var(--primitive-surface-hover)] hover:text-[var(--foreground)]";
     default:
       return "";
   }
 }
-
-const hoverClasses: Record<TabsVariant, string> = {
-  default: "hover:text-[var(--foreground)]",
-  underline: "hover:text-[var(--foreground)]",
-  pills: "hover:text-[var(--foreground)]",
-  segmented: "hover:text-[var(--foreground)]",
-  vertical: "hover:text-[var(--foreground)]",
-};
-
-const indicatorSpring = { type: "spring" as const, duration: 0.16, bounce: 0 };
 
 export const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(function Tabs(
   { variant = "default", size = "md", value: valueProp, defaultValue, onValueChange, className, children, ...props },
@@ -110,7 +106,6 @@ export const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(function Tabs(
   const isControlled = valueProp !== undefined;
   const [internal, setInternal] = React.useState<string | null>(defaultValue ?? null);
   const activeValue: string | null = isControlled ? (valueProp ?? null) : internal;
-  const layoutId = React.useId();
 
   const handleValueChange = React.useCallback(
     (value: unknown) => {
@@ -122,8 +117,8 @@ export const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(function Tabs(
   );
 
   const ctx = React.useMemo<TabsContextValue>(
-    () => ({ variant, size, activeValue, layoutId }),
-    [variant, size, activeValue, layoutId],
+    () => ({ variant, size, activeValue }),
+    [variant, size, activeValue],
   );
 
   return (
@@ -139,141 +134,20 @@ export const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(function Tabs(
         className={cn(variant === "vertical" ? "flex gap-4" : "flex flex-col", className)}
         {...props}
       >
-        <LayoutGroup id={layoutId}>{children}</LayoutGroup>
+        {children}
       </BaseTabs.Root>
     </TabsContext.Provider>
   );
 });
 
-type GlideRect = {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  session: number;
-  visible: boolean;
-};
-
-const GLIDE_SPRING = { type: "spring", duration: 0.08, bounce: 0 } as const;
-
-function useGlideHover<T extends HTMLElement = HTMLElement>(
-  axis: "x" | "y" | "xy",
-  { gapClick = true, itemSelector = "[data-glide-item]" }: { gapClick?: boolean; itemSelector?: string } = {},
-) {
-  const containerRef = React.useRef<T | null>(null);
-  const activeRef = React.useRef<HTMLElement | null>(null);
-  const sessionRef = React.useRef(0);
-  const [glide, setGlide] = React.useState<GlideRect | null>(null);
-
-  const pick = React.useCallback(
-    (clientX: number, clientY: number) => {
-      const root = containerRef.current;
-      if (!root) return;
-      let best: HTMLElement | null = null;
-      let bestDistance = Infinity;
-      for (const item of root.querySelectorAll<HTMLElement>(itemSelector)) {
-        if (item.matches(':disabled, [data-disabled], [aria-disabled="true"]')) continue;
-        const r = item.getBoundingClientRect();
-        if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
-          best = item;
-          break;
-        }
-        const dx = axis === "y" ? 0 : clientX - (r.left + r.width / 2);
-        const dy = axis === "x" ? 0 : clientY - (r.top + r.height / 2);
-        const distance = dx * dx + dy * dy;
-        if (distance < bestDistance) {
-          bestDistance = distance;
-          best = item;
-        }
-      }
-      activeRef.current = best;
-      if (!best) return;
-      const rootRect = root.getBoundingClientRect();
-      const r = best.getBoundingClientRect();
-      const x = r.left - rootRect.left - root.clientLeft + root.scrollLeft;
-      const y = r.top - rootRect.top - root.clientTop + root.scrollTop;
-      const session = sessionRef.current;
-      setGlide((prev) =>
-        prev && prev.visible && prev.session === session && prev.x === x && prev.y === y && prev.w === r.width && prev.h === r.height
-          ? prev
-          : { x, y, w: r.width, h: r.height, session, visible: true },
-      );
-    },
-    [axis, itemSelector],
-  );
-
-  const handlers = {
-    onPointerEnter(event: React.PointerEvent) {
-      if (event.pointerType !== "mouse") return;
-      sessionRef.current += 1;
-      pick(event.clientX, event.clientY);
-    },
-    onPointerMove(event: React.PointerEvent) {
-      if (event.pointerType === "mouse") pick(event.clientX, event.clientY);
-    },
-    onPointerLeave() {
-      activeRef.current = null;
-      setGlide((prev) => (prev ? { ...prev, visible: false } : prev));
-    },
-    onClick(event: React.MouseEvent) {
-      if (!gapClick) return;
-      const root = containerRef.current;
-      const target = event.target as Node;
-      if (root && Array.from(root.querySelectorAll(itemSelector)).some((item) => item.contains(target))) return;
-      activeRef.current?.click();
-    },
-  };
-
-  return { containerRef, glide, handlers };
-}
-
-function GlideHighlight({ glide, className }: { glide: GlideRect | null; className?: string }) {
-  const reduceMotion = useReducedMotion();
-  if (!glide) return null;
-  const box = { x: glide.x, y: glide.y, width: glide.w, height: glide.h };
-  return (
-    <motion.span
-      key={glide.session}
-      aria-hidden="true"
-      data-slot="glide-highlight"
-      className={cn("pointer-events-none absolute left-0 top-0 z-0 bg-[var(--primitive-surface-hover)]", className)}
-      initial={{ ...box, opacity: 0 }}
-      animate={{ ...box, opacity: glide.visible ? 1 : 0 }}
-      transition={
-        reduceMotion
-          ? { duration: 0, opacity: { duration: 0.08 } }
-          : { ...GLIDE_SPRING, opacity: { duration: glide.visible ? 0.08 : 0.06 } }
-      }
-    />
-  );
-}
-
-function assignGlideRef<T>(ref: React.Ref<T> | undefined, node: T | null) {
-  if (typeof ref === "function") ref(node);
-  else if (ref) (ref as React.RefObject<T | null>).current = node;
-}
-
-function useGlideRef<T extends HTMLElement>(forwarded: React.ForwardedRef<T>, containerRef: React.RefObject<T | null>) {
-  return React.useCallback(
-    (node: T | null) => {
-      assignGlideRef(containerRef, node);
-      assignGlideRef(forwarded, node);
-    },
-    [forwarded, containerRef],
-  );
-}
-
 export const TabsList = React.forwardRef<HTMLDivElement, TabsListProps>(function TabsList(
-  { className, children, onPointerEnter, onPointerMove, onPointerLeave, onClick, ...props },
+  { className, children, ...props },
   ref,
 ) {
   const { variant, size } = useTabsContext();
-  const glideOn = variant !== "underline";
-  const glide = useGlideHover<HTMLDivElement>(variant === "vertical" ? "y" : "x");
-  const listRef = useGlideRef(ref, glide.containerRef);
   return (
     <BaseTabs.List
-      ref={listRef}
+      ref={ref}
       data-variant={variant}
       data-surface={variant === "segmented" ? "well" : undefined}
       className={cn(
@@ -284,68 +158,17 @@ export const TabsList = React.forwardRef<HTMLDivElement, TabsListProps>(function
         className,
       )}
       {...props}
-      onPointerEnter={(event) => {
-        onPointerEnter?.(event);
-        if (glideOn) glide.handlers.onPointerEnter(event);
-      }}
-      onPointerMove={(event) => {
-        onPointerMove?.(event);
-        if (glideOn) glide.handlers.onPointerMove(event);
-      }}
-      onPointerLeave={(event) => {
-        onPointerLeave?.(event);
-        if (glideOn) glide.handlers.onPointerLeave();
-      }}
-      onClick={(event) => {
-        onClick?.(event);
-        if (glideOn) glide.handlers.onClick(event);
-      }}
     >
-      {glideOn ? (
-        <GlideHighlight
-          glide={glide.glide}
-          className={variant === "pills" ? "rounded-full" : "rounded-[var(--primitive-radius-item)]"}
-        />
-      ) : null}
       {children}
     </BaseTabs.List>
   );
 });
 
-function TabIndicator({
-  layoutKey,
-  layoutId,
-  surface,
-  className,
-  style,
-}: {
-  layoutKey: string;
-  layoutId: string;
-  surface?: string;
-  className?: string;
-  style?: React.CSSProperties;
-}) {
-  const prefersReducedMotion = useReducedMotion();
-  if (prefersReducedMotion) {
-    return <span aria-hidden="true" data-surface={surface} className={className} style={style} />;
-  }
-  return (
-    <motion.span
-      aria-hidden="true"
-      data-surface={surface}
-      layoutId={`${layoutKey}-${layoutId}`}
-      transition={indicatorSpring}
-      className={className}
-      style={style}
-    />
-  );
-}
-
 export const TabsTrigger = React.forwardRef<HTMLButtonElement, TabsTriggerProps>(function TabsTrigger(
   { value, className, children, ...props },
   ref,
 ) {
-  const { variant, size, activeValue, layoutId } = useTabsContext();
+  const { variant, size, activeValue } = useTabsContext();
   const isActive = activeValue === value;
 
   return (
@@ -353,12 +176,10 @@ export const TabsTrigger = React.forwardRef<HTMLButtonElement, TabsTriggerProps>
       ref={ref}
       value={value}
       data-variant={variant}
-      data-glide-item={variant === "underline" ? undefined : ""}
       className={cn(
         triggerBase,
         triggerSizes[size],
         triggerVariantClasses(variant, isActive),
-        !isActive && hoverClasses[variant],
         className,
       )}
       {...props}
@@ -366,19 +187,41 @@ export const TabsTrigger = React.forwardRef<HTMLButtonElement, TabsTriggerProps>
       {children}
 
       {variant === "default" && isActive && (
-        <TabIndicator layoutKey="tabs-default-pill" layoutId={layoutId} surface="frame" className="absolute inset-0 rounded-[var(--primitive-radius-item)]" style={{ zIndex: -1 }} />
+        <span
+          aria-hidden="true"
+          data-surface="frame"
+          className="absolute inset-0 rounded-[var(--primitive-radius-item)]"
+          style={{ zIndex: -1 }}
+        />
       )}
       {variant === "underline" && isActive && (
-        <TabIndicator layoutKey="tabs-underline" layoutId={layoutId} className="absolute inset-x-0 -bottom-px h-[2px] bg-[var(--foreground)]" style={{ borderRadius: 1 }} />
+        <span
+          aria-hidden="true"
+          className="absolute inset-x-0 -bottom-px h-[2px] bg-[var(--foreground)]"
+          style={{ borderRadius: 1 }}
+        />
       )}
       {variant === "pills" && isActive && (
-        <TabIndicator layoutKey="tabs-pill" layoutId={layoutId} surface="frame" className="absolute inset-0 rounded-full" style={{ zIndex: -1 }} />
+        <span
+          aria-hidden="true"
+          data-surface="frame"
+          className="absolute inset-0 rounded-full"
+          style={{ zIndex: -1 }}
+        />
       )}
       {variant === "segmented" && isActive && (
-        <TabIndicator layoutKey="tabs-segment" layoutId={layoutId} surface="control" className="absolute inset-0 rounded-[var(--primitive-radius-item)]" style={{ zIndex: -1 }} />
+        <span
+          aria-hidden="true"
+          data-surface="control"
+          className="absolute inset-0 rounded-[var(--primitive-radius-item)]"
+          style={{ zIndex: -1 }}
+        />
       )}
       {variant === "vertical" && isActive && (
-        <TabIndicator layoutKey="tabs-vertical-bar" layoutId={layoutId} className="absolute -left-px top-1 bottom-1 w-[2px] rounded-full bg-[var(--foreground)]" />
+        <span
+          aria-hidden="true"
+          className="absolute -left-px top-1 bottom-1 w-[2px] rounded-full bg-[var(--foreground)]"
+        />
       )}
     </BaseTabs.Tab>
   );

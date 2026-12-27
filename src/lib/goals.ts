@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { getDb, schema, type DB } from "@/db";
 import type {
   FocusArea,
@@ -119,7 +119,7 @@ async function hydrateGoals(goalRows: Goal[], db: DB): Promise<GoalWithDetails[]
   const goalIds = goalRows.map((g) => g.id);
   const areaIds = [...new Set(goalRows.map((g) => g.areaId).filter((id): id is string => Boolean(id)))];
 
-  const [areaRows, krRows, projectRows, taskRows] = await Promise.all([
+  const [areaRows, krRows, projectCountRows, taskAggRows] = await Promise.all([
     areaIds.length
       ? db.select().from(schema.focusAreas).where(inArray(schema.focusAreas.id, areaIds))
       : Promise.resolve([]),
@@ -129,13 +129,22 @@ async function hydrateGoals(goalRows: Goal[], db: DB): Promise<GoalWithDetails[]
       .where(inArray(schema.keyResults.goalId, goalIds))
       .orderBy(asc(schema.keyResults.sortOrder), asc(schema.keyResults.createdAt)),
     db
-      .select({ id: schema.projects.id, goalId: schema.projects.goalId })
+      .select({
+        goalId: schema.projects.goalId,
+        c: sql<number>`count(*)::int`,
+      })
       .from(schema.projects)
-      .where(inArray(schema.projects.goalId, goalIds)),
+      .where(inArray(schema.projects.goalId, goalIds))
+      .groupBy(schema.projects.goalId),
     db
-      .select({ goalId: schema.tasks.goalId, status: schema.tasks.status })
+      .select({
+        goalId: schema.tasks.goalId,
+        total: sql<number>`count(*)::int`,
+        done: sql<number>`count(*) FILTER (WHERE ${schema.tasks.status} = 'done')::int`,
+      })
       .from(schema.tasks)
-      .where(inArray(schema.tasks.goalId, goalIds)),
+      .where(and(inArray(schema.tasks.goalId, goalIds), ne(schema.tasks.status, "cancelled")))
+      .groupBy(schema.tasks.goalId),
   ]);
 
   const areaMap = new Map(areaRows.map((a) => [a.id, a]));
@@ -147,18 +156,15 @@ async function hydrateGoals(goalRows: Goal[], db: DB): Promise<GoalWithDetails[]
   }
 
   const projCountMap = new Map<string, number>();
-  for (const p of projectRows) {
-    if (!p.goalId) continue;
-    projCountMap.set(p.goalId, (projCountMap.get(p.goalId) ?? 0) + 1);
+  for (const p of projectCountRows) {
+    if (p.goalId) projCountMap.set(p.goalId, Number(p.c ?? 0));
   }
 
   const taskStatsMap = new Map<string, { total: number; done: number }>();
-  for (const t of taskRows) {
-    if (!t.goalId || t.status === "cancelled") continue;
-    const prev = taskStatsMap.get(t.goalId) ?? { total: 0, done: 0 };
-    prev.total += 1;
-    if (t.status === "done") prev.done += 1;
-    taskStatsMap.set(t.goalId, prev);
+  for (const t of taskAggRows) {
+    if (t.goalId) {
+      taskStatsMap.set(t.goalId, { total: Number(t.total ?? 0), done: Number(t.done ?? 0) });
+    }
   }
 
   return goalRows.map((goal) => {
@@ -215,7 +221,7 @@ async function hydrateProjects(projectRows: Project[], db: DB): Promise<ProjectW
   const areaIds = [...new Set(projectRows.map((p) => p.areaId).filter((id): id is string => Boolean(id)))];
   const goalIds = [...new Set(projectRows.map((p) => p.goalId).filter((id): id is string => Boolean(id)))];
 
-  const [areaRows, goalRows, taskRows] = await Promise.all([
+  const [areaRows, goalRows, taskAggRows] = await Promise.all([
     areaIds.length
       ? db.select().from(schema.focusAreas).where(inArray(schema.focusAreas.id, areaIds))
       : Promise.resolve([]),
@@ -226,22 +232,28 @@ async function hydrateProjects(projectRows: Project[], db: DB): Promise<ProjectW
           .where(inArray(schema.goals.id, goalIds))
       : Promise.resolve([]),
     db
-      .select({ projectId: schema.tasks.projectId, status: schema.tasks.status })
+      .select({
+        projectId: schema.tasks.projectId,
+        total: sql<number>`count(*)::int`,
+        done: sql<number>`count(*) FILTER (WHERE ${schema.tasks.status} = 'done')::int`,
+        open: sql<number>`count(*) FILTER (WHERE ${schema.tasks.status} <> 'done')::int`,
+      })
       .from(schema.tasks)
-      .where(inArray(schema.tasks.projectId, projectIds)),
+      .where(and(inArray(schema.tasks.projectId, projectIds), ne(schema.tasks.status, "cancelled")))
+      .groupBy(schema.tasks.projectId),
   ]);
 
   const areaMap = new Map(areaRows.map((a) => [a.id, a]));
   const goalMap = new Map(goalRows.map((g) => [g.id, g]));
   const statsMap = new Map<string, { total: number; done: number; open: number }>();
 
-  for (const t of taskRows) {
-    if (!t.projectId || t.status === "cancelled") continue;
-    const prev = statsMap.get(t.projectId) ?? { total: 0, done: 0, open: 0 };
-    prev.total += 1;
-    if (t.status === "done") prev.done += 1;
-    else prev.open += 1;
-    statsMap.set(t.projectId, prev);
+  for (const t of taskAggRows) {
+    if (!t.projectId) continue;
+    statsMap.set(t.projectId, {
+      total: Number(t.total ?? 0),
+      done: Number(t.done ?? 0),
+      open: Number(t.open ?? 0),
+    });
   }
 
   return projectRows.map((project) => {

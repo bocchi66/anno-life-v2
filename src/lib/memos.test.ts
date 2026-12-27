@@ -9,11 +9,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
 import type { DB } from "@/db";
 import {
+  deleteMemoTag,
   extractTagsFromContent,
   getMemoStats,
   listDocuments,
   listMemosWithRelations,
   mergeMemoTags,
+  renameMemoTag,
 } from "./memos";
 import {
   cleanupUnreferencedUploads,
@@ -173,5 +175,39 @@ describe("memos & documents database integration", () => {
       else process.env.UPLOADS_DIR = prevDir;
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it("renames and deletes tags across memos including hierarchical children", async () => {
+    const [a] = await db
+      .insert(schema.memos)
+      .values({
+        content: "整理 #项目/核心 与 #项目",
+        tags: ["项目/核心", "项目", "外部标签"],
+      })
+      .returning();
+
+    const [b] = await db
+      .insert(schema.memos)
+      .values({
+        content: "记录 #项目管理 保留不变",
+        tags: ["项目管理"],
+      })
+      .returning();
+
+    const renamed = await renameMemoTag("项目", "工程", db);
+    expect(renamed.updated).toBe(1);
+
+    const [aAfterRename] = await db.select().from(schema.memos).where(eq(schema.memos.id, a.id));
+    const [bAfterRename] = await db.select().from(schema.memos).where(eq(schema.memos.id, b.id));
+    expect(aAfterRename?.content).toBe("整理 #工程/核心 与 #工程");
+    expect(aAfterRename?.tags).toEqual(["工程/核心", "工程", "外部标签"]);
+    expect(bAfterRename?.content).toBe("记录 #项目管理 保留不变");
+
+    const deleted = await deleteMemoTag("工程", db);
+    expect(deleted.updated).toBe(1);
+
+    const [aAfterDelete] = await db.select().from(schema.memos).where(eq(schema.memos.id, a.id));
+    expect(aAfterDelete?.content).toBe("整理 与");
+    expect(aAfterDelete?.tags).toEqual(["外部标签"]);
   });
 });

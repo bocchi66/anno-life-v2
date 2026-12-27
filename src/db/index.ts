@@ -1,6 +1,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { migrate as migratePglite } from "drizzle-orm/pglite/migrator";
 import { drizzle as drizzleNodePg } from "drizzle-orm/node-postgres";
@@ -9,6 +10,7 @@ import type { PgDatabase } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { Pool } from "pg";
 import * as schema from "./schema";
+import { resetPerfCachesForDb } from "@/lib/perf-cache";
 
 /**
  * Two database drivers are supported:
@@ -31,6 +33,15 @@ function databaseUrl(): string | undefined {
 }
 
 async function normalizeLegacyGameStatuses(db: DB): Promise<void> {
+  const probe = await db.execute(sql`
+    SELECT 1
+    FROM "entries" e
+    INNER JOIN "items" i ON i."id" = e."item_id"
+    WHERE i."type" = 'game' AND e."status" IN ('wishlist', 'on_hold')
+    LIMIT 1
+  `);
+  if (!probe.rows || probe.rows.length === 0) return;
+
   await db.execute(sql`
     UPDATE "entries"
     SET "status" = 'planned'
@@ -49,7 +60,12 @@ async function createDb(): Promise<DB> {
   const url = databaseUrl();
 
   if (url) {
-    const pool = new Pool({ connectionString: url, max: 10 });
+    const pool = new Pool({
+      connectionString: url,
+      max: 15,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 10_000,
+    });
     globalForDb.__anonPool = pool;
     const db = drizzleNodePg(pool, { schema });
     if (fs.existsSync(MIGRATIONS_DIR)) {
@@ -64,7 +80,7 @@ async function createDb(): Promise<DB> {
     process.env.PGLITE_DATA_DIR || ".data/pglite",
   );
   fs.mkdirSync(dataDir, { recursive: true });
-  const client = new PGlite(dataDir);
+  const client = new PGlite(dataDir, { extensions: { pg_trgm } });
   globalForDb.__anonPglite = client;
   const db = drizzlePglite(client, { schema });
   if (fs.existsSync(MIGRATIONS_DIR)) {
@@ -85,6 +101,8 @@ export function getDb(): Promise<DB> {
 }
 
 export async function closeDb(): Promise<void> {
+  const existingDb = globalForDb.__anonDb ? await globalForDb.__anonDb.catch(() => undefined) : undefined;
+  resetPerfCachesForDb(existingDb);
   await globalForDb.__anonPool?.end();
   await globalForDb.__anonPglite?.close();
   globalForDb.__anonDb = undefined;

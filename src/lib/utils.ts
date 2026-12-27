@@ -37,7 +37,21 @@ export function formatDate(value?: string | Date | null): string {
 export function toDateOnly(value?: string | Date | null): string {
   if (!value) return "";
   if (typeof value === "string") {
-    const match = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(value.trim());
+    const trimmed = value.trim();
+    if (
+      trimmed.length >= 10 &&
+      trimmed[4] === "-" &&
+      trimmed[7] === "-" &&
+      trimmed.slice(0, 4) >= "1900" &&
+      trimmed.slice(0, 4) <= "2999"
+    ) {
+      const m = trimmed.slice(5, 7);
+      const d = trimmed.slice(8, 10);
+      if (m >= "01" && m <= "12" && d >= "01" && d <= "31") {
+        return `${trimmed.slice(0, 4)}-${m}-${d}`;
+      }
+    }
+    const match = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(trimmed);
     if (match) {
       const [, year, month, day] = match;
       return `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;

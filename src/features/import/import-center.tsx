@@ -202,6 +202,10 @@ export function ImportCenter({
               <img
                 src={imageSrc(steamAccount.avatarUrl ?? "")}
                 alt=""
+                width={36}
+                height={36}
+                loading="lazy"
+                decoding="async"
                 className="size-9 rounded-full border border-line bg-surface-2"
               />
               <div className="min-w-0 flex-1">

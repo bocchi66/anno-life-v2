@@ -7,6 +7,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["pg", "@electric-sql/pglite", "undici"],
   experimental: {
     serverActions: { bodySizeLimit: "8mb" },
+    optimizePackageImports: ["lucide-react", "@base-ui/react"],
   },
   images: {
     remotePatterns: [
@@ -30,9 +31,6 @@ const nextConfig: NextConfig = {
       { source: "/anime/:itemId", destination: "/archive/anime/:itemId", permanent: false },
       { source: "/books", destination: "/archive/books", permanent: false },
       { source: "/books/:itemId", destination: "/archive/books/:itemId", permanent: false },
-      { source: "/timeline", destination: "/archive/timeline", permanent: false },
-      { source: "/stats", destination: "/archive/stats", permanent: false },
-      { source: "/stats/:year", destination: "/archive/stats/:year", permanent: false },
       { source: "/collections", destination: "/archive/collections", permanent: false },
       { source: "/collections/:id", destination: "/archive/collections/:id", permanent: false },
       { source: "/search", destination: "/archive/search", permanent: false },

@@ -1,6 +1,6 @@
 # Anon Life
 
-> 自托管、仅供本人使用的个人工作台（LifeOS）与兴趣档案应用。将日历待办、备忘笔记、目标习惯与复盘、财务物品健康与专注游戏化，以及游戏 / 影视 / 动漫 / 书籍私人图书馆收进同一套个人系统。
+> 自托管、仅供本人使用的个人工作台（LifeOS）与兴趣档案应用。将日程待办、Memos 笔记与长文档、目标习惯、生活管理与游戏化、全站回望（人生日历 / 时间线 / 统计与年度报告），以及游戏 / 影视 / 动漫 / 书籍私人图书馆收进同一套个人系统。
 
 ---
 
@@ -8,39 +8,57 @@
 
 Anon Life 是一个单用户的全栈 Web 应用，没有注册、没有社交、没有多用户维度：
 
-- **工作台总览 & `⌘K` 全局命令面板**：统一 12 模块矩阵、今日聚焦看板与跨模块实时检索（任务、备忘录、长文档、目标、项目、习惯、财务、物品、奖品与兴趣条目）。
-- **行动与知识（M1）**：Notion 风格日程待办（月 / 周 / 日视图、多日跨度、边缘拖拽调整起止日期、单格溢出就地自适应展开）、列表 / 看板 / 回收站与重复任务 / 子任务；Memos 碎片流（Markdown、标签、双向关联、图片附件）与长文档工作区；Personal API Tokens（`anon_pat_*`）与 `/api/v1/*` 外部写入接口。
-- **长期成长（M2）**：专注领域与 OKR 目标 / 关键结果拆解、项目管理与任务联动、习惯打卡与连续天数 / 热力图、周 / 月 / 季 / 年度周期复盘（支持自动汇总周期统计数据）。
+- **工作台总览 & `⌘K` 全局命令面板**：统一 15 模块矩阵、今日聚焦看板与跨模块实时检索（任务、备忘录、长文档、目标、项目、习惯、财务、物品、奖品与兴趣条目）；侧边栏分为「日常 · 成长 · 生活管理 · 回望与统计」四组，并支持在设置中自定义工作台名称、默认首页与各模块显隐。
+- **行动与知识（M1）**：Notion 风格日程待办（月 / 周 / 日视图、多日跨度、边缘拖拽调整起止日期、单格溢出就地自适应展开）、列表 / 看板 / 回收站与重复任务 / 子任务；Memos 碎片流（正文 `#标签` 高亮与标签树、50 条分页加载、Markdown、双向关联、图片附件）与长文档工作区；Personal API Tokens（`anon_pat_*`）与 `/api/v1/*` 外部写入接口。
+- **长期成长（M2）**：专注领域与 OKR 目标 / 关键结果拆解、项目管理与任务联动、习惯打卡与连续天数 / 热力图、周 / 月 / 季 / 年度周期复盘（支持一键汇总对应周期真实业务数据）。
 - **生活管理与游戏化（M3）**：财务收支记账与月度预算（支持微信 / 支付宝账单 CSV 导入与自动去重、12 个月收支趋势）、长短期物品折旧与日均成本、身体指标与运动日志（内置 12 项预设动作）、番茄专注计时 + 金币账本 + 个人奖励商店。
-- **兴趣档案（`/archive/*`）**：作品（Item）+ 我的记录（Entry）+ 日志（Log）三层统一模型；Steam / TMDB / Bangumi / IGDB / Google Books / Open Library 多源适配器（带限流、重试与响应缓存）；逐集打卡、阅读计时、年度报告（可打印 PDF）、分库或全量 JSON / CSV 导出。
+- **全站回望与统计（人生日历 / 时间线 / 统计与年度报告）**：
+  - **人生日历（`/calendar`）**：按月聚合全系统与兴趣档案每日动态，侧栏展示当日详情与快捷筛选。
+  - **全站时间线（`/timeline`）**：默认融合待办、笔记、习惯、财务、物品、健康、专注、成长与兴趣档案日志，支持按模块胶囊筛选（含「仅工作台」一键切换）与年度足迹热力图。
+  - **全站统计与年度人生报告（`/stats` · `/stats/[year]`）**：覆盖 8 大维度月度趋势图表、全站活跃热力图与可打印 PDF 年度人生报告，右上角提供一键「隐藏金额」隐私开关（同步脱敏数值卡片、Recharts 坐标轴/悬浮提示与打印视图）。
+- **兴趣档案（`/archive/*`）**：作品（Item）+ 我的记录（Entry）+ 日志（Log）三层统一模型；进入后页面顶部提供统一横向子导航栏（总览 / 四库 / 时间线 / 统计 / 片单 / 搜索添加 / 导入中心）；支持 Steam / TMDB / Bangumi / IGDB / Google Books / Open Library 多源适配器、逐集打卡、阅读计时、年度报告与分库 / 全量 JSON / CSV 导出。
 
 ---
 
 ## 界面
 
-> 以下为兴趣档案界面示例，工作台全站（含 M1–M3 所有模块）均支持浅色 / 深色主题自动跟随。
+> 以下均为浅色模式桌面端实测截图，工作台与兴趣档案全站均支持浅色 / 深色主题切换及自动跟随系统。
 
-**总览** · 在玩/在看/在读、年度节奏、最近活动
+**今日总览** · 15 模块状态入口、今日待办、习惯打卡与 Memos 速览
 
-![总览](docs/screenshots/dashboard.jpg)
+![今日总览](docs/screenshots/home.jpg)
 
-**库视图** · 封面墙、状态筛选、排序与快速操作
+**日历待办（`/tasks`）** · 跨天甘特条、边缘拖拽改期、快速添加与多种视图切换
 
-![库视图](docs/screenshots/games.jpg)
+![日历待办](docs/screenshots/tasks.jpg)
 
-**详情页** · 我的记录、逐集打卡、日志时间线与长评
+**Memos 笔记（`/memos`）** · 正文 `#标签` 样式高亮、12 周热力图、标签树与 Markdown 卡片流
 
-![详情页](docs/screenshots/detail.jpg)
+![Memos 笔记](docs/screenshots/memos.jpg)
 
-**统计** · 月度完成、评分分布、类型偏好、热力图
+**人生日历（`/calendar`）** · 按月回望全工作台与兴趣档案每日足迹
 
-![统计](docs/screenshots/stats.jpg)
+![人生日历](docs/screenshots/calendar.jpg)
 
-**移动端** · 首页、游戏库、卡片视图与列表视图
+**全站时间线（`/timeline`）** · 全工作台与兴趣档案按日汇集、多模块筛选与足迹热力图
 
-| 首页 | 游戏 | 卡片视图 | 列表视图 |
-| :---: | :---: | :---: | :---: |
-| ![移动端首页](docs/screenshots/mobile/01首页.jpg) | ![移动端游戏](docs/screenshots/mobile/02游戏.jpg) | ![移动端卡片视图](docs/screenshots/mobile/03卡片视图.jpg) | ![移动端列表视图](docs/screenshots/mobile/04列表视图.jpg) |
+![全站时间线](docs/screenshots/timeline.jpg)
+
+**全站数据统计（`/stats`）** · 8 维度指标、Recharts 月度趋势图表与一键「隐藏金额」脱敏开关
+
+![全站数据统计](docs/screenshots/stats.jpg)
+
+**财务账户（`/finance`）** · 12 个月收支趋势、分类预算进度与账单流水
+
+![财务账户](docs/screenshots/finance.jpg)
+
+**兴趣档案 · 游戏库（`/archive/games`）** · 顶部统一横向子导航、封面墙、类型/状态/年份多维筛选
+
+![兴趣档案游戏库](docs/screenshots/archive-games.jpg)
+
+**兴趣档案 · 作品详情（`/archive/[section]/[id]`）** · 进度/时长维护、评分、记录时间线与长评
+
+![兴趣档案详情页](docs/screenshots/archive-detail.jpg)
 
 ---
 
@@ -48,20 +66,21 @@ Anon Life 是一个单用户的全栈 Web 应用，没有注册、没有社交�
 
 | 层 | 选型 |
 | --- | --- |
-| 全栈框架 | Next.js 15（App Router）+ TypeScript |
-| UI | Tailwind CSS v4 + Wensity UI（`@base-ui/react` + `motion`，MIT）+ lucide-react |
+| 全栈框架 | Next.js 15（App Router）+ React 19 + TypeScript |
+| UI | Tailwind CSS v4 + Wensity UI（`@base-ui/react` + 纯 CSS 过渡，MIT）+ lucide-react |
 | 数据 | Drizzle ORM + PostgreSQL 16 / **PGlite**（嵌入式 Postgres，默认） |
-| 图表 | Recharts |
+| 性能与缓存 | `pg_trgm` GIN 与复合索引（`0009_perf_indexes.sql`）、`WeakMap<DB>` RYOW 缓存、`React.cache()` 请求去重与动态组件懒加载 |
+| 图表 | Recharts（客户端按需动态加载） |
 | 认证 | 单管理员密码 + HMAC 签名 Cookie（scrypt 哈希、`session_version` 即时吊销旧会话、AES-256-GCM 加密 API Key）+ 作用域受控 Personal API Token（`anon_pat_*`） |
 | 后台任务 | 进程内任务队列 + 每小时调度器 |
-| 测试 | Vitest（单元与集成，31 个测试文件 / 129 项用例）+ Playwright Core（25 路由端到端冒烟） |
+| 测试 | Vitest（单元与集成，37 个测试文件 / 145 项用例）+ Playwright Core（29 路由端到端冒烟） |
 
 ### 组件库
 
-界面基础组件采用 Wensity UI 免费组件体系（基于 `@base-ui/react` 与 `motion`，MIT 协议）：
+界面基础组件采用 Wensity UI 免费组件体系（基于 `@base-ui/react` 与原生 CSS 过渡，MIT 协议）：
 
-- `src/components/wensity/` 存放 Wensity UI 组件源码，包含 Button、Badge、Input、Label、Select、Dialog、Sheet、Popover、DropdownMenu、Tabs、Switch、Progress、Tooltip、Skeleton。
-- `src/components/ui/` 为项目统一适配层：保留业务侧语义属性（如 Button `variant="danger"`、Select `options` / `onValueChange`），业务页面无需耦合底层实现。
+- `src/components/wensity/` 存放 Wensity UI 组件源码，包含 Button、Badge、Input、Label、Select、Dialog、Sheet、Popover、DropdownMenu、Tabs、Switch、Progress、Skeleton 等。
+- `src/components/ui/` 为项目统一适配层：保留业务侧语义属性（如 Button `variant="danger"`、Select `options` / `onValueChange`、`RingProgress` 服务端纯组件），业务页面无需耦合底层实现。
 - 主题色板在 `src/app/globals.css` 中基于 Apple HIG 语义变量配置，自动跟随系统与切换的浅色 / 深色主题。
 
 ---
@@ -73,10 +92,10 @@ pnpm install
 pnpm dev            # http://localhost:3100
 ```
 
-首次打开会跳转到 `/login`，默认密码是 **`anonlife`**，登录后请在「设置 → 安全」中修改。
+首次打开会跳转到 `/login`，默认密码是 **`anonlife`**，登录后请在「设置 → 账号与安全」中修改。
 
 **零配置数据库**：默认使用 PGlite，数据保存在 `./.data/pglite`，无需安装 PostgreSQL。
-第一次启动时会自动执行 `drizzle/` 下的幂等手写 SQL 迁移。
+第一次启动时会自动执行 `drizzle/` 下的幂等手写 SQL 迁移（`0000 ~ 0009`）。
 
 想要一份兴趣档案演示数据（23 个作品、日志、片单，封面来自真实数据源）：
 
@@ -120,7 +139,7 @@ docker compose pull && docker compose up -d
 
 ## 配置
 
-所有数据源 API Key 也可以在应用内「设置 → 数据源」填写，保存时使用 AES-256-GCM 加密入库；环境变量仅作为兜底。
+所有数据源 API Key 也可以在应用内「设置 → 兴趣档案」填写，保存时使用 AES-256-GCM 加密入库；环境变量仅作为兜底。
 
 | 变量 | 用途 |
 | --- | --- |
@@ -153,25 +172,29 @@ docker compose pull && docker compose up -d
 
 ## 功能地图
 
-### 工作台路由
+### 工作台路由（按侧边栏四组排列）
 
-| 路由 | 说明 |
-| --- | --- |
-| `/` | 工作台总览：12 模块状态矩阵、今日待办、重点目标与最近动态 |
-| `/tasks` | 日程待办：月 / 周 / 日日历（跨天任务、边缘拖拽改期、溢出就地展开）、列表、看板、回收站、重复任务与子任务 |
-| `/memos` | Memos 笔记：标签与日期热力筛选、Markdown 编辑器、图片附件、双向关联与归档 |
-| `/memos/docs` | 长文档工作区：文档目录、自动防抖保存与离线保护、附件上传 |
-| `/goals` | 目标 OKR：专注领域管理、年度 / 季度目标与关键结果（KR）进度追踪 |
-| `/projects` | 我的项目：项目状态流转、里程碑进度与关联任务 |
-| `/habits` | 习惯打卡：每日 / 每周习惯打卡、连续天数统计与热力记录 |
-| `/reviews` | 周期复盘：周 / 月 / 季 / 年度复盘，支持一键汇总对应周期真实业务数据 |
-| `/finance` | 财务账户：收支流水、分类与月度预算告警、12 个月收支趋势、微信 / 支付宝 CSV 账单导入与去重 |
-| `/assets` | 物品账户：短期 / 长期物品台账、持有天数与日均使用成本折旧核算 |
-| `/health` | 健康账户：体重 / 体脂 / 心率等身体指标曲线、内置 12 项预设动作与训练日志 |
-| `/focus` | 专注与金币商店：番茄专注计时器、金币收支账本、自定义奖励兑换与库存扣减 |
-| `/settings` | 系统设置：数据源配置、已关联账号、Personal API Token 管理、同步策略、主题、密码安全、分库 / 全量导出 |
+| 分组 | 路由 | 说明 |
+| --- | --- | --- |
+| 日常 | `/` | 今日总览：15 模块矩阵、今日待办、习惯打卡与 Memos 速览 |
+| 日常 | `/tasks` | 日历待办：月 / 周 / 日日历（跨天任务、边缘拖拽改期、溢出就地展开）、列表、看板、回收站、重复任务与子任务 |
+| 日常 | `/memos` | Memos 笔记：正文 `#标签` 样式高亮、标签与热力筛选、Markdown 编辑器、图片附件、双向关联与分页流 |
+| 日常 | `/memos/docs` | 长文档工作区：文档目录、自动防抖保存与离线保护、附件上传 |
+| 成长 | `/goals` | 目标 OKR：专注领域管理、年度 / 季度目标与关键结果（KR）进度追踪 |
+| 成长 | `/projects` | 我的项目：项目状态流转、里程碑进度与关联任务 |
+| 成长 | `/habits` | 习惯打卡：每日 / 每周习惯打卡、连续天数统计与热力记录 |
+| 生活管理 | `/finance` | 财务账户：收支流水、分类与月度预算告警、12 个月收支趋势、微信 / 支付宝 CSV 账单导入与去重 |
+| 生活管理 | `/assets` | 物品账户：短期 / 长期物品台账、持有天数与日均使用成本折旧核算 |
+| 生活管理 | `/health` | 健康账户：体重 / 体脂 / 心率等身体指标曲线、内置 12 项预设动作与训练日志 |
+| 生活管理 | `/focus` | 专注与金币商店：番茄专注计时器、金币收支账本、自定义奖励兑换与库存扣减 |
+| 生活管理 | `/archive` | 兴趣档案：侧边栏统一单入口，进入后由顶部横向子导航直达总览、四库、时间线、统计与导入中心 |
+| 回望与统计 | `/calendar` | 人生日历：按月跨全系统（待办、笔记、习惯、财务、物品、健康、专注、成长与兴趣档案）每日事项回顾 |
+| 回望与统计 | `/timeline` | 全站时间线：聚合全部工作台板块与兴趣档案活动、模块筛选胶囊与年度足迹热力图 |
+| 回望与统计 | `/stats` · `/stats/[year]` | 全站数据统计与年度人生报告：8 维度年度趋势、活跃热力图、一键「隐藏金额」隐私脱敏与打印导出 PDF |
+| 回望与统计 | `/reviews` | 周期复盘：周 / 月 / 季 / 年度复盘，支持一键汇总对应周期真实业务数据 |
+| 系统 | `/settings` | 系统设置：通用偏好、模块显隐、兴趣档案数据源、已关联账号、API Token、同步策略、主题、密码安全、分库 / 全量导出 |
 
-### 兴趣档案路由
+### 兴趣档案路由（`/archive/*`，含顶部统一横向子导航）
 
 | 路由 | 说明 |
 | --- | --- |
@@ -179,12 +202,12 @@ docker compose pull && docker compose up -d
 | `/archive/games` `/archive/movies` `/archive/anime` `/archive/books` | 库视图：搜索、状态 / 年份 / 类型 / 评分 / 国家筛选、7 种排序、网格 / 列表、多选批量操作 |
 | `/archive/[section]/[id]` | 详情页：封面头部、编辑 / 刷新元数据、同步、评分、进度、日期、逐集打卡、阅读计时、日志与 Markdown 长评 |
 | `/archive/search` | 统一搜索：跨源合并去重、链接 / ISBN 识别、手动创建、书籍扫码 |
-| `/archive/timeline` | 活动时间线与年度热力图 |
-| `/archive/stats` · `/archive/stats/[year]` | 统计仪表盘与年度报告（支持打印 / 另存 PDF） |
+| `/archive/timeline` | 兴趣档案活动时间线与年度热力图 |
+| `/archive/stats` · `/archive/stats/[year]` | 兴趣档案统计仪表盘与年度报告（支持打印 / 另存 PDF） |
 | `/archive/collections` | 自定义片单与合集 |
 | `/archive/import` | Steam / Bangumi / 档案 CSV 导入中心与任务进度 |
 
-> 兼容重定向：原有的 `/games`、`/movies`、`/anime`、`/books`、`/search`、`/timeline`、`/stats`、`/collections`、`/import` 访问时会自动重定向到对应的 `/archive/*` 路由。
+> 兼容重定向：原有的 `/games`、`/movies`、`/anime`、`/books`、`/collections`、`/search`、`/import` 访问时会自动重定向到对应的 `/archive/*` 路由；`/timeline`、`/stats`、`/stats/[year]` 现已升级为工作台全站页面，兴趣档案专属版本位于 `/archive/timeline` 与 `/archive/stats`。
 
 ### 数据导入与导出
 
@@ -202,30 +225,34 @@ docker compose pull && docker compose up -d
 src/
 ├─ app/
 │  ├─ (main)/
-│  │  ├─ page.tsx                  # 工作台总览
-│  │  ├─ tasks/ memos/             # M1：日程待办、Memos 与长文档 (/memos/docs)
-│  │  ├─ goals/ projects/ habits/ reviews/   # M2：OKR、项目、习惯、复盘
-│  │  ├─ finance/ assets/ health/ focus/     # M3：财务、物品、健康、专注与商店
-│  │  ├─ archive/                  # 兴趣档案（总览、四库、搜索、时间线、统计、片单、导入）
-│  │  └─ settings/                 # 设置与 API Token 管理
-│  ├─ login/                       # 登录
-│  └─ api/                         # Route Handlers（含 /api/v1/* 与 /api/wellness/*）
+│  │  ├─ page.tsx                         # 今日总览
+│  │  ├─ tasks/ memos/                    # M1：日程待办、Memos 与长文档 (/memos/docs)
+│  │  ├─ goals/ projects/ habits/         # M2：OKR、项目、习惯
+│  │  ├─ finance/ assets/ health/ focus/  # M3：财务、物品、健康、专注与商店
+│  │  ├─ calendar/ timeline/ stats/ reviews/ # 回望与统计：人生日历、全站时间线、全站统计与年度报告、周期复盘
+│  │  ├─ archive/                         # 兴趣档案（layout 顶部子导航 + 总览、四库、搜索、时间线、统计、片单、导入）
+│  │  └─ settings/                        # 设置与 API Token 管理
+│  ├─ login/                              # 登录
+│  └─ api/                                # Route Handlers（含 /api/life-calendar、/api/v1/* 与 /api/wellness/*）
 ├─ components/
-│  ├─ wensity/                     # Wensity UI 基础组件源码
-│  ├─ ui/                          # 项目适配层
-│  ├─ media/                       # 封面、评分、状态等档案组件
-│  ├─ app-shell.tsx                # 统一导航侧栏与移动抽屉
-│  └─ command-palette.tsx          # ⌘K 全局命令面板
-├─ features/                       # assets / auth / collections / dashboard / entry / finance /
-│                                  # focus / goals / habits / health / import / library /
-│                                  # memos / reviews / search / settings / stats / tasks
-├─ providers/                      # 数据源适配层：Steam / IGDB / TMDB / Bangumi / Google Books / Open Library / AniList
-├─ db/                             # Drizzle schema 与双驱动客户端（PGlite / PostgreSQL）
-├─ jobs/                           # 进程内任务、每小时同步调度器
-└─ lib/                            # 会话版本与密码、API Token、各模块业务逻辑与校验
-docs/                              # M1–M3 设计文档（workbench-m1~m3-design.md）与界面截图
-drizzle/                           # 幂等 SQL 迁移（0001 ~ 0008）
-scripts/                           # seed / hash-password / smoke
+│  ├─ wensity/                            # Wensity UI 基础组件源码
+│  ├─ ui/                                 # 项目适配层
+│  ├─ media/                              # 封面、评分、状态等档案组件
+│  ├─ charts/                             # 通用热力图组件
+│  ├─ app-shell.tsx                       # 统一四分组侧栏（居中放大 Logo）与移动顶栏
+│  ├─ archive-subnav.tsx                  # /archive/* 页面顶部横向子导航
+│  ├─ mobile-nav-sheet.tsx                # 移动端四分组抽屉导航
+│  └─ command-palette.tsx                 # ⌘K 全局命令面板
+├─ features/                              # assets / calendar / collections / dashboard / entry / finance /
+│                                         # focus / goals / habits / health / import / library /
+│                                         # memos / reviews / search / settings / stats / tasks
+├─ providers/                             # 数据源适配层：Steam / IGDB / TMDB / Bangumi / Google Books / Open Library / AniList
+├─ db/                                    # Drizzle schema 与双驱动客户端（PGlite / PostgreSQL）
+├─ jobs/                                  # 进程内任务、每小时同步调度器
+└─ lib/                                   # 业务服务、RYOW 缓存（perf-cache）、全站时间线与统计聚合、鉴权与校验
+docs/                                     # M1–M3 设计文档（workbench-m1~m3-design.md）与界面截图
+drizzle/                                  # 幂等 SQL 迁移（0000 ~ 0009，含 0009_perf_indexes.sql）
+scripts/                                  # seed / hash-password / perf-bench / smoke
 ```
 
 ---
@@ -237,7 +264,7 @@ scripts/                           # seed / hash-password / smoke
 - **基础、认证与系统**
   - `GET /api/health`、`GET /api/image?url=`
   - `POST /api/auth/login`、`POST /api/auth/logout`
-  - `GET /api/dashboard`、`GET /api/workbench/search`
+  - `GET /api/dashboard`、`GET /api/workbench/search`、`GET /api/life-calendar?month=YYYY-MM`
   - `GET/PATCH /api/settings`、`POST /api/settings/password`
   - `GET/POST /api/settings/tokens`、`DELETE /api/settings/tokens/:id`
   - `GET /api/export?format=json|csv&section=all|games|movies|anime|books`
@@ -269,12 +296,12 @@ scripts/                           # seed / hash-password / smoke
 
 ```bash
 pnpm typecheck     # TypeScript 类型检查
-pnpm test          # Vitest 单元测试与集成测试（31 个文件，129 项用例）
+pnpm test          # Vitest 单元测试与集成测试（37 个文件，145 项用例）
 pnpm build         # 生产构建
 pnpm smoke         # 浏览器冒烟（内置 /api/health 预检；需先启动 pnpm dev 或 pnpm start）
 ```
 
-`pnpm smoke` 会真实登录并逐一检查工作台与兴趣档案全部 25 个核心路由（HTTP 200 且无控制台 `pageerror`），可用 `BASE_URL` / `ADMIN_PASSWORD` / `BROWSER_PATH` 覆盖默认值。
+`pnpm smoke` 会真实登录并逐一检查工作台与兴趣档案全部 29 个核心路由（HTTP 200、无重定向错位且无控制台 `pageerror`），可用 `BASE_URL` / `ADMIN_PASSWORD` / `BROWSER_PATH` 覆盖默认值。
 
 ---
 
@@ -406,7 +433,7 @@ proxy_http_version 1.1;
 - `X-Real-IP $remote_addr` 用于登录接口按真实客户端 IP 进行防爆破限流。
 - `X-Forwarded-Proto $scheme` 用于 HTTPS 下为登录 Cookie 自动加 `Secure` 标记，缺少它可能导致登录后反复跳回登录页。
 
-5. 浏览器访问 `https://你的域名`，用 `.env` 中的 `ADMIN_PASSWORD` 登录，立即到「设置 → 安全」修改密码；再到「设置 → 数据源」填写 TMDB / Steam 等 API Key。
+5. 浏览器访问 `https://你的域名`，用 `.env` 中的 `ADMIN_PASSWORD` 登录，立即到「设置 → 安全」修改密码；再到「设置 → 兴趣档案」填写 TMDB / Steam 等 API Key。
 
 ### 5. 数据备份与版本更新
 
@@ -440,7 +467,7 @@ docker compose ps
 | 宝塔访问 502 | `docker compose ps` 看 app 是否 healthy；`docker compose logs app` 看报错；确认代理目标是 `127.0.0.1:3100` |
 | 登录成功但立刻跳回登录页 | 反代没有传 `X-Forwarded-Proto https`；补上后重载 Nginx |
 | 搜索提示 `fetch failed (getaddrinfo ENOTFOUND ...)` 或 `ETIMEDOUT` | 容器 DNS 解析失败或无法直连外网；检查服务器 DNS 或配置下方出站代理 |
-| 搜索提示 `上游返回 401` | TMDB Token 无效或已过期；到「设置 → 数据源」重新填写 |
+| 搜索提示 `上游返回 401` | TMDB Token 无效或已过期；到「设置 → 兴趣档案」重新填写 |
 | 端口被占用 | 修改 compose 中 `127.0.0.1:3100:3100` 的主机端口，并同步修改宝塔反代目标 |
 | 数据库连接失败 | `docker compose logs db`；确认 `POSTGRES_PASSWORD` 未改过（改密码不会改已有数据卷的密码） |
 

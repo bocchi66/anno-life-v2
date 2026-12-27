@@ -151,6 +151,10 @@ export async function getAssetsSummary(
   dbOverride?: DB,
 ): Promise<AssetsSummary> {
   const items = await listAssetsWithMetrics({ todayYmd }, dbOverride);
+  return computeAssetsSummary(items);
+}
+
+export function computeAssetsSummary(items: AssetWithMetrics[]): AssetsSummary {
 
   let activeCount = 0;
   let longTermCount = 0;

@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, ne, or, sql } fro
 import { getDb, schema, type DB } from "@/db";
 import type { Task, TaskPriority, TaskRecurrenceRule, TaskStatus, TaskSubtask } from "@/db/schema";
 import { toDateOnly, todayISO } from "@/lib/utils";
+import { invalidateTaskCountsCache } from "@/lib/perf-cache";
 
 export interface TaskWithSubtasks extends Task {
   subtasks: TaskSubtask[];
@@ -136,7 +137,7 @@ function escapeLike(input: string): string {
   return input.replace(/[%_\\]/g, "\\$&");
 }
 
-async function attachSubtasks(taskRows: Task[], db: DB): Promise<TaskWithSubtasks[]> {
+export async function attachSubtasks(taskRows: Task[], db: DB): Promise<TaskWithSubtasks[]> {
   if (taskRows.length === 0) return [];
   const taskIds = taskRows.map((t) => t.id);
   const subtaskRows = await db
@@ -205,6 +206,52 @@ export async function listTasksWithSubtasks(
   return attachSubtasks(rows, db);
 }
 
+/**
+ * Load all open tasks plus historical done/cancelled tasks inside `[from, to]`,
+ * and report whether older historical tasks exist outside the window.
+ */
+export async function listTasksForWorkspaceWindow(
+  from: string,
+  to: string,
+  dbOverride?: DB,
+): Promise<{ rows: TaskWithSubtasks[]; hasMoreHistory: boolean }> {
+  const db = dbOverride ?? (await getDb());
+  const inWindowOrOpen = or(
+    inArray(schema.tasks.status, ["todo", "in_progress"]),
+    and(
+      sql`coalesce(${schema.tasks.dueDate}, ${schema.tasks.startDate}) >= ${from}`,
+      sql`coalesce(${schema.tasks.startDate}, ${schema.tasks.dueDate}) <= ${to}`,
+    ),
+  );
+  const outsideHistory = and(
+    inArray(schema.tasks.status, ["done", "cancelled"]),
+    or(
+      sql`coalesce(${schema.tasks.dueDate}, ${schema.tasks.startDate}) < ${from}`,
+      sql`coalesce(${schema.tasks.startDate}, ${schema.tasks.dueDate}) > ${to}`,
+      and(isNull(schema.tasks.dueDate), isNull(schema.tasks.startDate)),
+    ),
+  );
+
+  const [rows, olderProbe] = await Promise.all([
+    db
+      .select()
+      .from(schema.tasks)
+      .where(inWindowOrOpen)
+      .orderBy(
+        asc(schema.tasks.sortOrder),
+        asc(schema.tasks.dueDate),
+        asc(schema.tasks.priority),
+        desc(schema.tasks.createdAt),
+      ),
+    db.select({ id: schema.tasks.id }).from(schema.tasks).where(outsideHistory).limit(1),
+  ]);
+
+  return {
+    rows: await attachSubtasks(rows, db),
+    hasMoreHistory: olderProbe.length > 0,
+  };
+}
+
 export async function getTaskWithSubtasks(
   id: string,
   dbOverride?: DB,
@@ -241,7 +288,7 @@ export async function updateTaskAndHandleRecurrence(
 ): Promise<{ task: TaskWithSubtasks; nextTask: TaskWithSubtasks | null } | null> {
   const db = dbOverride ?? (await getDb());
 
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const existing = await getTaskWithSubtasks(id, tx as unknown as DB);
     if (!existing) return null;
 
@@ -394,4 +441,6 @@ export async function updateTaskAndHandleRecurrence(
       nextTask,
     };
   });
+  if (result) invalidateTaskCountsCache(db);
+  return result;
 }

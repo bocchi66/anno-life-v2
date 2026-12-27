@@ -1,6 +1,7 @@
 import { eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { fail, handleRouteError, ok, readJson } from "@/lib/api";
+import { invalidateMemoCountsCache } from "@/lib/perf-cache";
 import { getMemoWithRelations, mergeMemoTags } from "@/lib/memos";
 import { cleanupUnreferencedUploads } from "@/lib/uploads";
 import { isUuid, memoUpdateSchema } from "@/lib/validation";
@@ -71,6 +72,7 @@ export async function PATCH(
     }
 
     const hydrated = await getMemoWithRelations(id, db);
+    if (data.archived !== undefined) invalidateMemoCountsCache(db);
     return ok(hydrated);
   } catch (error) {
     return handleRouteError(error);
@@ -96,6 +98,7 @@ export async function DELETE(
     if (deleted.attachmentIds?.length) {
       await cleanupUnreferencedUploads(deleted.attachmentIds, db);
     }
+    invalidateMemoCountsCache(db);
     return ok({ deleted: true });
   } catch (error) {
     return handleRouteError(error);

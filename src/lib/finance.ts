@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, desc, eq, gte, ilike, inArray, lte, or } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, lte, ne, or, sql } from "drizzle-orm";
 import { getDb, schema, type DB } from "@/db";
 import type { FinanceBudget, FinanceTransaction, FinanceTxType } from "@/db/schema";
 import { parseCsv } from "@/lib/csv";
@@ -457,26 +457,54 @@ export async function upsertFinanceBudget(
 export async function getFinanceSummary(
   periodKey: string,
   dbArg?: DB,
+  preloadedBudgets?: FinanceBudget[],
 ): Promise<FinanceSummaryResult> {
   const db = dbArg ?? (await getDb());
   const normalizedMonth = /^\d{4}-\d{2}$/.test(periodKey)
     ? periodKey
     : todayISO().slice(0, 7);
   const year = Number(normalizedMonth.slice(0, 4));
+  const monthNum = Number(normalizedMonth.slice(5, 7));
+  const lastDayOfMonth = new Date(Date.UTC(year, monthNum, 0)).getUTCDate();
   const yearStart = `${year}-01-01`;
   const yearEnd = `${year}-12-31`;
+  const monthStart = `${normalizedMonth}-01`;
+  const monthEnd = `${normalizedMonth}-${pad2(lastDayOfMonth)}`;
 
-  const [yearTxs, budgets] = await Promise.all([
+  const [monthlyAggRows, monthCatRows, budgets] = await Promise.all([
     db
-      .select()
+      .select({
+        month: sql<string>`substr(${schema.financeTransactions.occurredOn}::text, 1, 7)`,
+        txType: schema.financeTransactions.txType,
+        totalCents: sql<number>`coalesce(sum(${schema.financeTransactions.amountCents}), 0)::bigint`,
+      })
       .from(schema.financeTransactions)
       .where(
         and(
           gte(schema.financeTransactions.occurredOn, yearStart),
           lte(schema.financeTransactions.occurredOn, yearEnd),
+          ne(schema.financeTransactions.txType, "transfer"),
         ),
+      )
+      .groupBy(
+        sql`substr(${schema.financeTransactions.occurredOn}::text, 1, 7)`,
+        schema.financeTransactions.txType,
       ),
-    listFinanceBudgets(normalizedMonth, db),
+    db
+      .select({
+        category: schema.financeTransactions.category,
+        totalCents: sql<number>`coalesce(sum(${schema.financeTransactions.amountCents}), 0)::bigint`,
+      })
+      .from(schema.financeTransactions)
+      .where(
+        and(
+          gte(schema.financeTransactions.occurredOn, monthStart),
+          lte(schema.financeTransactions.occurredOn, monthEnd),
+          eq(schema.financeTransactions.txType, "expense"),
+        ),
+      )
+      .groupBy(schema.financeTransactions.category),
+    preloadedBudgets ? Promise.resolve(preloadedBudgets) : listFinanceBudgets(normalizedMonth, db),
   ]);
 
   const budgetByCat = new Map<string, number>();
@@ -500,7 +528,6 @@ export async function getFinanceSummary(
   let yearIncomeCents = 0;
   let yearExpenseCents = 0;
 
-  const monthExpenseMap = new Map<string, number>();
   const monthlyAcc = Array.from({ length: 12 }, (_, idx) => ({
     month: `${year}-${pad2(idx + 1)}`,
     incomeCents: 0,
@@ -508,31 +535,27 @@ export async function getFinanceSummary(
     netCents: 0,
   }));
 
-  for (const tx of yearTxs) {
-    if (tx.txType === "transfer") continue;
-    const dateStr = toDateOnly(tx.occurredOn);
-    const txMonth = dateStr.slice(0, 7);
-    const monIdx = Number(dateStr.slice(5, 7)) - 1;
-
-    if (tx.txType === "income") {
-      yearIncomeCents += tx.amountCents;
-      if (txMonth === normalizedMonth) monthIncomeCents += tx.amountCents;
-      if (monIdx >= 0 && monIdx < 12) monthlyAcc[monIdx]!.incomeCents += tx.amountCents;
-    } else if (tx.txType === "expense") {
-      yearExpenseCents += tx.amountCents;
-      if (txMonth === normalizedMonth) {
-        monthExpenseCents += tx.amountCents;
-        monthExpenseMap.set(
-          tx.category,
-          (monthExpenseMap.get(tx.category) ?? 0) + tx.amountCents,
-        );
-      }
-      if (monIdx >= 0 && monIdx < 12) monthlyAcc[monIdx]!.expenseCents += tx.amountCents;
+  for (const row of monthlyAggRows) {
+    const amount = Number(row.totalCents ?? 0);
+    const monIdx = Number(row.month.slice(5, 7)) - 1;
+    if (row.txType === "income") {
+      yearIncomeCents += amount;
+      if (row.month === normalizedMonth) monthIncomeCents += amount;
+      if (monIdx >= 0 && monIdx < 12) monthlyAcc[monIdx]!.incomeCents += amount;
+    } else if (row.txType === "expense") {
+      yearExpenseCents += amount;
+      if (row.month === normalizedMonth) monthExpenseCents += amount;
+      if (monIdx >= 0 && monIdx < 12) monthlyAcc[monIdx]!.expenseCents += amount;
     }
   }
 
   for (const m of monthlyAcc) {
     m.netCents = m.incomeCents - m.expenseCents;
+  }
+
+  const monthExpenseMap = new Map<string, number>();
+  for (const row of monthCatRows) {
+    monthExpenseMap.set(row.category, Number(row.totalCents ?? 0));
   }
 
   const allCats = new Set([...monthExpenseMap.keys(), ...budgetByCat.keys()]);

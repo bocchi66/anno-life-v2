@@ -188,7 +188,7 @@ export function ApiTokensPanel({
 
       <form
         onSubmit={createToken}
-        className="space-y-4 rounded-xl border border-line bg-surface/40 p-5"
+        className="surface-card space-y-4 p-5"
       >
         <div className="grid gap-3 sm:grid-cols-[1fr_180px]">
           <div className="space-y-1.5">
@@ -246,7 +246,7 @@ export function ApiTokensPanel({
         </div>
       </form>
 
-      <div className="rounded-xl border border-line bg-surface/40">
+      <div className="surface-card">
         {tokens.length ? (
           <ul className="divide-y divide-line">
             {tokens.map((tok) => {
@@ -341,7 +341,7 @@ export function ApiTokensPanel({
         )}
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-line bg-surface/30">
+      <div className="surface-card overflow-hidden">
         <button
           type="button"
           onClick={() => setShowExamples((v) => !v)}

@@ -1,7 +1,8 @@
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Entry, EntryStatus, Item, MediaType } from "@/db/schema";
-import { SECTIONS, type SectionKey } from "@/lib/media";
+import { SECTIONS, sectionOf, type SectionKey } from "@/lib/media";
+import { getPerfBucket } from "@/lib/perf-cache";
 
 export type SortKey = "added" | "updated" | "finished" | "rating" | "title" | "time" | "release";
 
@@ -83,41 +84,54 @@ export async function listLibrary(params: LibraryQuery = {}): Promise<{
   }
   const where = conditions.length ? and(...conditions) : undefined;
 
-  const [{ value: total }] = await db
-    .select({ value: count() })
-    .from(schema.entries)
-    .innerJoin(schema.items, eq(schema.items.id, schema.entries.itemId))
-    .where(where);
+  const [[{ value: total }], rows] = await Promise.all([
+    db
+      .select({ value: count() })
+      .from(schema.entries)
+      .innerJoin(schema.items, eq(schema.items.id, schema.entries.itemId))
+      .where(where),
+    db
+      .select({ entry: schema.entries, item: schema.items })
+      .from(schema.entries)
+      .innerJoin(schema.items, eq(schema.items.id, schema.entries.itemId))
+      .where(where)
+      .orderBy(sortExpression(params.sort))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize),
+  ]);
 
-  const rows = await db
-    .select({ entry: schema.entries, item: schema.items })
-    .from(schema.entries)
-    .innerJoin(schema.items, eq(schema.items.id, schema.entries.itemId))
-    .where(where)
-    .orderBy(sortExpression(params.sort))
-    .limit(pageSize)
-    .offset((page - 1) * pageSize);
-
-  const itemIds = rows.map((r) => r.item.id);
+  const gameItemIds: string[] = [];
+  const videoItemIds: string[] = [];
+  const bookItemIds: string[] = [];
+  for (const row of rows) {
+    const sec = sectionOf(row.item.type).key;
+    if (sec === "games") gameItemIds.push(row.item.id);
+    else if (sec === "books") bookItemIds.push(row.item.id);
+    else videoItemIds.push(row.item.id);
+  }
 
   const [games, videos, books] = await Promise.all([
-    itemIds.length
-      ? db.select().from(schema.gameDetails).where(inArray(schema.gameDetails.itemId, itemIds))
+    gameItemIds.length
+      ? db.select().from(schema.gameDetails).where(inArray(schema.gameDetails.itemId, gameItemIds))
       : Promise.resolve([]),
-    itemIds.length
-      ? db.select().from(schema.videoDetails).where(inArray(schema.videoDetails.itemId, itemIds))
+    videoItemIds.length
+      ? db.select().from(schema.videoDetails).where(inArray(schema.videoDetails.itemId, videoItemIds))
       : Promise.resolve([]),
-    itemIds.length
-      ? db.select().from(schema.bookDetails).where(inArray(schema.bookDetails.itemId, itemIds))
+    bookItemIds.length
+      ? db.select().from(schema.bookDetails).where(inArray(schema.bookDetails.itemId, bookItemIds))
       : Promise.resolve([]),
   ]);
+
+  const gameMap = new Map(games.map((g) => [g.itemId, g]));
+  const videoMap = new Map(videos.map((v) => [v.itemId, v]));
+  const bookMap = new Map(books.map((b) => [b.itemId, b]));
 
   const entries = rows.map((row) => ({
     entry: row.entry,
     item: row.item,
-    gameDetail: games.find((g) => g.itemId === row.item.id),
-    videoDetail: videos.find((v) => v.itemId === row.item.id),
-    bookDetail: books.find((b) => b.itemId === row.item.id),
+    gameDetail: gameMap.get(row.item.id),
+    videoDetail: videoMap.get(row.item.id),
+    bookDetail: bookMap.get(row.item.id),
   }));
 
   return { entries, total, page, pageSize };
@@ -397,59 +411,66 @@ export function filterSectionGenres(
 /** Filter facets (available years, plus countries for video sections). */
 export async function libraryFacets(section: SectionKey) {
   const db = await getDb();
-  const types = SECTIONS[section].types;
-  const years = await db
-    .selectDistinct({ year: schema.items.year })
-    .from(schema.entries)
-    .innerJoin(schema.items, eq(schema.items.id, schema.entries.itemId))
-    .where(and(inArray(schema.items.type, types), isNotNull(schema.items.year)))
-    .orderBy(desc(schema.items.year));
+  const bucket = getPerfBucket(db, true);
+  const cached = bucket.libraryFacets.get(section);
+  if (cached) return cached;
 
-  let countries: Array<{ name: string; value: number }> = [];
-  if (section === "movies" || section === "anime") {
-    // Co-productions are filed under their first country only, so a title
-    // appears once in the filter instead of under every producing country.
-    const expression = sql`(${schema.items.countries})[1]`;
-    const rows = await db
-      .select({ name: sql<string>`${expression}`, value: count() })
+  const genBefore = bucket.facetsGen;
+  const types = SECTIONS[section].types;
+  const genreExpression = sql`unnest(${schema.items.genres})`;
+  const genreQueryLimit = section !== "games" ? 500 : 40;
+  const countryExpression = sql`(${schema.items.countries})[1]`;
+
+  const [years, countryRows, genreRows, ratingRows] = await Promise.all([
+    db
+      .selectDistinct({ year: schema.items.year })
+      .from(schema.entries)
+      .innerJoin(schema.items, eq(schema.items.id, schema.entries.itemId))
+      .where(and(inArray(schema.items.type, types), isNotNull(schema.items.year)))
+      .orderBy(desc(schema.items.year)),
+    section === "movies" || section === "anime"
+      ? db
+          .select({ name: sql<string>`${countryExpression}`, value: count() })
+          .from(schema.items)
+          .innerJoin(schema.entries, eq(schema.entries.itemId, schema.items.id))
+          .where(inArray(schema.items.type, types))
+          .groupBy(sql`${countryExpression}`)
+          .orderBy(desc(count()))
+          .limit(30)
+      : Promise.resolve([] as Array<{ name: string; value: number }>),
+    db
+      .select({ name: sql<string>`${genreExpression}`, value: count() })
       .from(schema.items)
       .innerJoin(schema.entries, eq(schema.entries.itemId, schema.items.id))
       .where(inArray(schema.items.type, types))
-      .groupBy(sql`${expression}`)
+      .groupBy(sql`${genreExpression}`)
       .orderBy(desc(count()))
-      .limit(30);
-    countries = rows.filter((row) => row.name);
-  }
+      .limit(genreQueryLimit),
+    db
+      .select({ rating: schema.entries.rating, value: count() })
+      .from(schema.entries)
+      .innerJoin(schema.items, eq(schema.items.id, schema.entries.itemId))
+      .where(and(inArray(schema.items.type, types), isNotNull(schema.entries.rating)))
+      .groupBy(schema.entries.rating)
+      .orderBy(desc(schema.entries.rating)),
+  ]);
 
-  const genreExpression = sql`unnest(${schema.items.genres})`;
-  const genreQueryLimit = section !== "games" ? 500 : 40;
-  const genreRows = await db
-    .select({ name: sql<string>`${genreExpression}`, value: count() })
-    .from(schema.items)
-    .innerJoin(schema.entries, eq(schema.entries.itemId, schema.items.id))
-    .where(inArray(schema.items.type, types))
-    .groupBy(sql`${genreExpression}`)
-    .orderBy(desc(count()))
-    .limit(genreQueryLimit);
+  const countries = countryRows.filter((row) => row.name);
   const genres = filterSectionGenres(section, genreRows, 40);
-
-  const ratingRows = await db
-    .select({ rating: schema.entries.rating, value: count() })
-    .from(schema.entries)
-    .innerJoin(schema.items, eq(schema.items.id, schema.entries.itemId))
-    .where(and(inArray(schema.items.type, types), isNotNull(schema.entries.rating)))
-    .groupBy(schema.entries.rating)
-    .orderBy(desc(schema.entries.rating));
   const ratings = ratingRows
     .map((row) => ({ value: Number(row.rating), count: row.value }))
     .filter((row) => Number.isFinite(row.value));
 
-  return {
+  const facets = {
     years: years.map((y) => y.year).filter((y): y is number => y !== null),
     countries,
     genres,
     ratings,
   };
+  if (bucket.facetsGen === genBefore) {
+    bucket.libraryFacets.set(section, facets);
+  }
+  return facets;
 }
 
 export async function sectionCounts(section: SectionKey) {
@@ -478,36 +499,85 @@ export async function inProgressEntries(limitPerSection = 6) {
     books: [],
   };
 
-  for (const section of Object.keys(SECTIONS) as SectionKey[]) {
-    const types = SECTIONS[section].types;
-    const rows = await db
+  const rankedRes = await db.execute<{ entry_id: string; item_id: string; section_key: SectionKey }>(sql`
+    WITH ranked AS (
+      SELECT
+        e.id AS entry_id,
+        e.item_id,
+        CASE
+          WHEN i.type = 'game' THEN 'games'
+          WHEN i.type IN ('movie', 'tv', 'documentary') THEN 'movies'
+          WHEN i.type IN ('anime_series', 'anime_movie') THEN 'anime'
+          ELSE 'books'
+        END AS section_key,
+        ROW_NUMBER() OVER (
+          PARTITION BY CASE
+            WHEN i.type = 'game' THEN 'games'
+            WHEN i.type IN ('movie', 'tv', 'documentary') THEN 'movies'
+            WHEN i.type IN ('anime_series', 'anime_movie') THEN 'anime'
+            ELSE 'books'
+          END
+          ORDER BY e.updated_at DESC
+        ) AS rn
+      FROM entries e
+      INNER JOIN items i ON i.id = e.item_id
+      WHERE e.status = 'in_progress'
+    )
+    SELECT entry_id, item_id, section_key
+    FROM ranked
+    WHERE rn <= ${limitPerSection}
+    ORDER BY section_key, rn
+  `);
+
+  const rankedRows = rankedRes.rows as Array<{
+    entry_id: string;
+    item_id: string;
+    section_key: SectionKey;
+  }>;
+  if (rankedRows.length === 0) return result;
+
+  const entryIds = rankedRows.map((r) => r.entry_id);
+  const gameItemIds: string[] = [];
+  const videoItemIds: string[] = [];
+  const bookItemIds: string[] = [];
+  for (const r of rankedRows) {
+    if (r.section_key === "games") gameItemIds.push(r.item_id);
+    else if (r.section_key === "books") bookItemIds.push(r.item_id);
+    else videoItemIds.push(r.item_id);
+  }
+
+  const [rows, games, videos, books] = await Promise.all([
+    db
       .select({ entry: schema.entries, item: schema.items })
       .from(schema.entries)
       .innerJoin(schema.items, eq(schema.items.id, schema.entries.itemId))
-      .where(and(inArray(schema.items.type, types), eq(schema.entries.status, "in_progress")))
-      .orderBy(desc(schema.entries.updatedAt))
-      .limit(limitPerSection);
+      .where(inArray(schema.entries.id, entryIds)),
+    gameItemIds.length
+      ? db.select().from(schema.gameDetails).where(inArray(schema.gameDetails.itemId, gameItemIds))
+      : Promise.resolve([]),
+    videoItemIds.length
+      ? db.select().from(schema.videoDetails).where(inArray(schema.videoDetails.itemId, videoItemIds))
+      : Promise.resolve([]),
+    bookItemIds.length
+      ? db.select().from(schema.bookDetails).where(inArray(schema.bookDetails.itemId, bookItemIds))
+      : Promise.resolve([]),
+  ]);
 
-    const itemIds = rows.map((r) => r.item.id);
-    const [videos, books, games] = await Promise.all([
-      itemIds.length
-        ? db.select().from(schema.videoDetails).where(inArray(schema.videoDetails.itemId, itemIds))
-        : Promise.resolve([]),
-      itemIds.length
-        ? db.select().from(schema.bookDetails).where(inArray(schema.bookDetails.itemId, itemIds))
-        : Promise.resolve([]),
-      itemIds.length
-        ? db.select().from(schema.gameDetails).where(inArray(schema.gameDetails.itemId, itemIds))
-        : Promise.resolve([]),
-    ]);
+  const rowByEntryId = new Map(rows.map((r) => [r.entry.id, r]));
+  const gameMap = new Map(games.map((g) => [g.itemId, g]));
+  const videoMap = new Map(videos.map((v) => [v.itemId, v]));
+  const bookMap = new Map(books.map((b) => [b.itemId, b]));
 
-    result[section] = rows.map((row) => ({
+  for (const meta of rankedRows) {
+    const row = rowByEntryId.get(meta.entry_id);
+    if (!row) continue;
+    result[meta.section_key].push({
       entry: row.entry,
       item: row.item,
-      videoDetail: videos.find((v) => v.itemId === row.item.id),
-      bookDetail: books.find((b) => b.itemId === row.item.id),
-      gameDetail: games.find((g) => g.itemId === row.item.id),
-    }));
+      videoDetail: videoMap.get(row.item.id),
+      bookDetail: bookMap.get(row.item.id),
+      gameDetail: gameMap.get(row.item.id),
+    });
   }
 
   return result;

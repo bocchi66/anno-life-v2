@@ -1,6 +1,7 @@
 import { eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { fail, handleRouteError, ok, readJson } from "@/lib/api";
+import { invalidateArchiveCaches } from "@/lib/perf-cache";
 import { findItemByExternal, createItemFromMetadata } from "@/lib/items";
 import { listLibrary, type SortKey } from "@/lib/library";
 import { entryCreateSchema, entryStatusSchema, mediaTypeSchema } from "@/lib/validation";
@@ -101,6 +102,7 @@ export async function POST(request: Request) {
               progressTotal: data.progressTotal != null ? Number(data.progressTotal) : created.entry.progressTotal,
             })
             .where(eq(schema.entries.id, created.entry.id));
+          invalidateArchiveCaches(db);
         }
         return ok(created.entry ?? { itemId: created.item.id }, null, 201);
       }
@@ -134,6 +136,7 @@ export async function POST(request: Request) {
       })
       .returning();
 
+    invalidateArchiveCaches(db);
     return ok(inserted[0], null, 201);
   } catch (error) {
     return handleRouteError(error);

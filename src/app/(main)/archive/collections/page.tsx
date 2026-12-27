@@ -18,20 +18,30 @@ export default async function CollectionsPage() {
     .groupBy(schema.collections.id)
     .orderBy(desc(schema.collections.updatedAt));
 
+  const coverResult = rows.length
+    ? await db.execute<{ collection_id: string; cover_url: string | null }>(sql`
+        WITH ranked AS (
+          SELECT
+            ce.collection_id,
+            i.cover_url,
+            ROW_NUMBER() OVER (PARTITION BY ce.collection_id ORDER BY ce.ordering ASC) AS rn
+          FROM collection_entries ce
+          INNER JOIN entries e ON e.id = ce.entry_id
+          INNER JOIN items i ON i.id = e.item_id
+        )
+        SELECT collection_id, cover_url
+        FROM ranked
+        WHERE rn <= 4 AND cover_url IS NOT NULL
+        ORDER BY collection_id, rn
+      `)
+    : { rows: [] };
+
   const coversByCollection = new Map<string, string[]>();
-  for (const row of rows) {
-    const covers = await db
-      .select({ coverUrl: schema.items.coverUrl })
-      .from(schema.collectionEntries)
-      .innerJoin(schema.entries, eq(schema.entries.id, schema.collectionEntries.entryId))
-      .innerJoin(schema.items, eq(schema.items.id, schema.entries.itemId))
-      .where(eq(schema.collectionEntries.collectionId, row.collection.id))
-      .orderBy(schema.collectionEntries.ordering)
-      .limit(4);
-    coversByCollection.set(
-      row.collection.id,
-      covers.map((cover) => cover.coverUrl).filter((url): url is string => Boolean(url)),
-    );
+  for (const r of coverResult.rows) {
+    if (!r.cover_url) continue;
+    const list = coversByCollection.get(r.collection_id) ?? [];
+    list.push(r.cover_url);
+    coversByCollection.set(r.collection_id, list);
   }
 
   return (

@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { getDb, schema, type DB } from "@/db";
 
@@ -372,27 +372,39 @@ export async function getFocusSummary(
   dbOverride?: DB,
 ): Promise<FocusSummary> {
   const db = dbOverride ?? (await getDb());
-  const [allSessions, allLedger] = await Promise.all([
-    db.select().from(schema.focusSessions),
-    db.select({
-      delta: schema.coinLedger.delta,
-      sourceType: schema.coinLedger.sourceType,
-    }).from(schema.coinLedger),
+  const weekStart = shiftYmd(todayYmd, -6);
+  // Pad ±1 day to guarantee timezone boundary coverage while avoiding full-table scan.
+  const weekQueryFrom = new Date(Date.parse(`${weekStart}T00:00:00Z`) - 86_400_000);
+
+  const [sessionTotalsRows, recentSessions, ledgerTotalsRows] = await Promise.all([
+    db
+      .select({
+        totalFocusMinutes: sql<number>`coalesce(sum(${schema.focusSessions.durationMin}), 0)::bigint`,
+        totalCompletedSessions: sql<number>`count(*) FILTER (WHERE ${schema.focusSessions.status} = 'completed')::int`,
+        totalCoinsEarnedFromFocus: sql<number>`coalesce(sum(${schema.focusSessions.coinsEarned}), 0)::bigint`,
+      })
+      .from(schema.focusSessions),
+    db
+      .select({
+        startedAt: schema.focusSessions.startedAt,
+        durationMin: schema.focusSessions.durationMin,
+      })
+      .from(schema.focusSessions)
+      .where(gte(schema.focusSessions.startedAt, weekQueryFrom)),
+    db
+      .select({
+        coinBalance: sql<number>`coalesce(sum(${schema.coinLedger.delta}), 0)::bigint`,
+        totalCoinsSpent: sql<number>`coalesce(sum(CASE WHEN ${schema.coinLedger.delta} < 0 THEN -${schema.coinLedger.delta} ELSE 0 END), 0)::bigint`,
+      })
+      .from(schema.coinLedger),
   ]);
 
-  const weekStart = shiftYmd(todayYmd, -6);
   let todayFocusMinutes = 0;
   let todaySessionsCount = 0;
   let weekFocusMinutes = 0;
-  let totalFocusMinutes = 0;
-  let totalCompletedSessions = 0;
-  let totalCoinsEarnedFromFocus = 0;
 
-  for (const s of allSessions) {
+  for (const s of recentSessions) {
     const day = toDateOnly(s.startedAt);
-    totalFocusMinutes += s.durationMin;
-    if (s.status === "completed") totalCompletedSessions += 1;
-    totalCoinsEarnedFromFocus += s.coinsEarned;
     if (day === todayYmd) {
       todayFocusMinutes += s.durationMin;
       todaySessionsCount += 1;
@@ -402,24 +414,18 @@ export async function getFocusSummary(
     }
   }
 
-  let coinBalance = 0;
-  let totalCoinsSpent = 0;
-  for (const entry of allLedger) {
-    coinBalance += entry.delta;
-    if (entry.delta < 0) {
-      totalCoinsSpent += Math.abs(entry.delta);
-    }
-  }
+  const sTot = sessionTotalsRows[0];
+  const lTot = ledgerTotalsRows[0];
 
   return {
-    coinBalance,
+    coinBalance: Number(lTot?.coinBalance ?? 0),
     todayFocusMinutes,
     todaySessionsCount,
     weekFocusMinutes,
-    totalFocusMinutes,
-    totalCompletedSessions,
-    totalCoinsEarnedFromFocus,
-    totalCoinsSpent,
+    totalFocusMinutes: Number(sTot?.totalFocusMinutes ?? 0),
+    totalCompletedSessions: Number(sTot?.totalCompletedSessions ?? 0),
+    totalCoinsEarnedFromFocus: Number(sTot?.totalCoinsEarnedFromFocus ?? 0),
+    totalCoinsSpent: Number(lTot?.totalCoinsSpent ?? 0),
   };
 }
 

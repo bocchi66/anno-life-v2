@@ -2,9 +2,15 @@ import { and, asc, count, desc, eq, gte, ilike, inArray, lt, or, sql } from "dri
 import { getDb, schema, type DB } from "@/db";
 import type { Attachment, Document, MediaType, Memo } from "@/db/schema";
 import { toDateOnly, todayISO } from "@/lib/utils";
+import { getPerfBucket, invalidateMemoCountsCache } from "./perf-cache";
 import { DOC_CATEGORIES } from "@/features/memos/types";
+import {
+  extractTagsFromContent,
+  normalizeTagName,
+  replaceTagInContent,
+} from "./memo-tags";
 
-export { DOC_CATEGORIES };
+export { DOC_CATEGORIES, extractTagsFromContent };
 
 export interface MemoAttachmentInfo {
   id: string;
@@ -53,40 +59,134 @@ export interface MemoStatsResult {
   heatmap: Array<{ date: string; count: number }>;
 }
 
-const TAG_RE = /(?:^|[\s(（【\[,，;；:：])#([\p{L}\p{N}_][\p{L}\p{N}_/-]{0,48})/gu;
-
-/**
- * Extract normalized #tags (including #parent/child) from Markdown content,
- * ignoring code blocks and URL fragments.
- */
-export function extractTagsFromContent(content: string): string[] {
-  const cleaned = content
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/`[^`]*`/g, " ")
-    .replace(/https?:\/\/\S+/gi, " ");
-
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const match of cleaned.matchAll(TAG_RE)) {
-    const raw = (match[1] ?? "").replace(/^\/+|\/+$/g, "");
-    if (!raw || seen.has(raw)) continue;
-    seen.add(raw);
-    result.push(raw);
-  }
-  return result;
-}
-
 export function mergeMemoTags(content: string, explicitTags?: string[]): string[] {
   const fromContent = extractTagsFromContent(content);
   const seen = new Set<string>();
   const merged: string[] = [];
   for (const tag of [...fromContent, ...(explicitTags ?? [])]) {
-    const norm = tag.replace(/^#+/, "").replace(/^\/+|\/+$/g, "").trim();
+    const norm = normalizeTagName(tag);
     if (!norm || seen.has(norm)) continue;
     seen.add(norm);
     merged.push(norm);
   }
   return merged;
+}
+
+export async function renameMemoTag(
+  oldTagRaw: string,
+  newTagRaw: string,
+  dbOverride?: DB,
+): Promise<{ updated: number; oldTag: string; newTag: string }> {
+  const oldTag = normalizeTagName(oldTagRaw);
+  const newTag = normalizeTagName(newTagRaw);
+  if (!oldTag || !newTag) {
+    throw new Error("标签名称不能为空且不能包含空格或 #");
+  }
+  if (oldTag === newTag) {
+    return { updated: 0, oldTag, newTag };
+  }
+
+  const db = dbOverride ?? (await getDb());
+  const prefix = `${escapeLike(oldTag)}/%`;
+
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .select()
+      .from(schema.memos)
+      .where(
+        sql`(${oldTag} = ANY(${schema.memos.tags}) OR EXISTS (SELECT 1 FROM unnest(${schema.memos.tags}) AS tag_item WHERE tag_item LIKE ${prefix}))`,
+      );
+
+    const updates: Array<{ id: string; content: string; tags: string[] }> = [];
+    for (const row of rows) {
+      const nextContent = replaceTagInContent(row.content, oldTag, newTag);
+      const mappedExplicit = (row.tags ?? [])
+        .map((t) => {
+          const norm = normalizeTagName(t);
+          if (norm === oldTag) return newTag;
+          if (norm.startsWith(`${oldTag}/`)) return `${newTag}${norm.slice(oldTag.length)}`;
+          return norm;
+        })
+        .filter(Boolean);
+      const nextTags = mergeMemoTags(nextContent, mappedExplicit);
+      const tagsChanged =
+        nextTags.length !== (row.tags ?? []).length ||
+        nextTags.some((t, idx) => t !== (row.tags ?? [])[idx]);
+
+      if (nextContent !== row.content || tagsChanged) {
+        updates.push({ id: row.id, content: nextContent, tags: nextTags });
+      }
+    }
+
+    const now = new Date();
+    for (let i = 0; i < updates.length; i += 50) {
+      const chunk = updates.slice(i, i + 50);
+      await Promise.all(
+        chunk.map((u) =>
+          tx
+            .update(schema.memos)
+            .set({ content: u.content, tags: u.tags, updatedAt: now })
+            .where(eq(schema.memos.id, u.id)),
+        ),
+      );
+    }
+
+    return { updated: updates.length, oldTag, newTag };
+  });
+}
+
+export async function deleteMemoTag(
+  tagRaw: string,
+  dbOverride?: DB,
+): Promise<{ updated: number; tag: string }> {
+  const tag = normalizeTagName(tagRaw);
+  if (!tag) {
+    throw new Error("标签名称不能为空");
+  }
+
+  const db = dbOverride ?? (await getDb());
+  const prefix = `${escapeLike(tag)}/%`;
+
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .select()
+      .from(schema.memos)
+      .where(
+        sql`(${tag} = ANY(${schema.memos.tags}) OR EXISTS (SELECT 1 FROM unnest(${schema.memos.tags}) AS tag_item WHERE tag_item LIKE ${prefix}))`,
+      );
+
+    const updates: Array<{ id: string; content: string; tags: string[] }> = [];
+    for (const row of rows) {
+      const nextContent = replaceTagInContent(row.content, tag, null);
+      const remainingExplicit = (row.tags ?? []).filter((t) => {
+        const norm = normalizeTagName(t);
+        return norm !== tag && !norm.startsWith(`${tag}/`);
+      });
+      const nextTags = mergeMemoTags(nextContent, remainingExplicit);
+      const tagsChanged =
+        nextTags.length !== (row.tags ?? []).length ||
+        nextTags.some((t, idx) => t !== (row.tags ?? [])[idx]);
+
+      if (nextContent !== row.content || tagsChanged) {
+        updates.push({ id: row.id, content: nextContent, tags: nextTags });
+      }
+    }
+
+    const now = new Date();
+    for (let i = 0; i < updates.length; i += 50) {
+      const chunk = updates.slice(i, i + 50);
+      await Promise.all(
+        chunk.map((u) =>
+          tx
+            .update(schema.memos)
+            .set({ content: u.content, tags: u.tags, updatedAt: now })
+            .where(eq(schema.memos.id, u.id)),
+        ),
+      );
+    }
+
+    return { updated: updates.length, tag };
+  });
 }
 
 function escapeLike(input: string): string {
@@ -107,6 +207,7 @@ async function hydrateMemos(memoRows: Memo[], db: DB): Promise<MemoHydrated[]> {
   if (memoRows.length === 0) return [];
 
   const memoIds = memoRows.map((m) => m.id);
+  const memoIdSet = new Set(memoIds);
   const allAttachmentIds = [...new Set(memoRows.flatMap((m) => m.attachmentIds ?? []))];
   const allItemIds = [
     ...new Set(memoRows.map((m) => m.linkedItemId).filter((id): id is string => Boolean(id))),
@@ -136,7 +237,7 @@ async function hydrateMemos(memoRows: Memo[], db: DB): Promise<MemoHydrated[]> {
 
   const relatedIds = [
     ...new Set(
-      relationRows.flatMap((r) => [r.memoId, r.relatedMemoId]).filter((id) => !memoIds.includes(id)),
+      relationRows.flatMap((r) => [r.memoId, r.relatedMemoId]).filter((id) => !memoIdSet.has(id)),
     ),
   ];
   const extraRelatedMemos = relatedIds.length
@@ -155,7 +256,7 @@ async function hydrateMemos(memoRows: Memo[], db: DB): Promise<MemoHydrated[]> {
 
   const relationsByMemo = new Map<string, MemoRelationInfo[]>();
   for (const rel of relationRows) {
-    if (memoIds.includes(rel.memoId)) {
+    if (memoIdSet.has(rel.memoId)) {
       const targetContent = memoContentMap.get(rel.relatedMemoId) ?? "";
       const list = relationsByMemo.get(rel.memoId) ?? [];
       list.push({
@@ -168,7 +269,7 @@ async function hydrateMemos(memoRows: Memo[], db: DB): Promise<MemoHydrated[]> {
       });
       relationsByMemo.set(rel.memoId, list);
     }
-    if (memoIds.includes(rel.relatedMemoId)) {
+    if (memoIdSet.has(rel.relatedMemoId)) {
       const sourceContent = memoContentMap.get(rel.memoId) ?? "";
       const list = relationsByMemo.get(rel.relatedMemoId) ?? [];
       list.push({
@@ -263,28 +364,57 @@ function addDaysYmdLocal(ymd: string, delta: number): string {
   return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`;
 }
 
+function resolveLocalTz(): string {
+  const candidate =
+    process.env.TZ?.trim() ||
+    Intl.DateTimeFormat().resolvedOptions().timeZone ||
+    "Asia/Shanghai";
+  return /^[A-Za-z0-9_/+-]+$/.test(candidate) ? candidate : "Asia/Shanghai";
+}
+
 export async function getMemoStats(dbOverride?: DB): Promise<MemoStatsResult> {
   const db = dbOverride ?? (await getDb());
-  const [activeRows, [{ value: archived }]] = await Promise.all([
-    db
-      .select({ tags: schema.memos.tags, createdAt: schema.memos.createdAt })
-      .from(schema.memos)
-      .where(eq(schema.memos.archived, false)),
-    db
-      .select({ value: count() })
-      .from(schema.memos)
-      .where(eq(schema.memos.archived, true)),
+  const localTz = resolveLocalTz();
+
+  const [countRes, tagRowsRes, dayRowsRes] = await Promise.all([
+    db.execute<{ total: number; archived: number }>(sql`
+      SELECT
+        count(*) FILTER (WHERE archived = false)::int AS total,
+        count(*) FILTER (WHERE archived = true)::int AS archived
+      FROM memos
+    `),
+    db.execute<{ tag: string; c: number }>(sql`
+      SELECT tag, count(*)::int AS c
+      FROM memos, unnest(tags) AS tag
+      WHERE archived = false
+      GROUP BY 1
+    `),
+    db.execute<{ day: string; c: number }>(sql`
+      SELECT
+        to_char(created_at AT TIME ZONE ${localTz}, 'YYYY-MM-DD') AS day,
+        count(*)::int AS c
+      FROM memos
+      WHERE archived = false
+      GROUP BY 1
+    `),
   ]);
 
-  const tagMap = new Map<string, number>();
-  const dayMap = new Map<string, number>();
-
-  for (const row of activeRows) {
-    for (const tag of row.tags ?? []) {
-      tagMap.set(tag, (tagMap.get(tag) ?? 0) + 1);
+  const counts = (countRes.rows[0] as { total: number; archived: number } | undefined) ?? {
+    total: 0,
+    archived: 0,
+  };
+  if (!dbOverride) {
+    const bucket = getPerfBucket(db, true);
+    if (bucket.unarchivedMemosCount === undefined) {
+      bucket.unarchivedMemosCount = Number(counts.total ?? 0);
     }
-    const day = toDateOnly(row.createdAt);
-    if (day) dayMap.set(day, (dayMap.get(day) ?? 0) + 1);
+  } else {
+    void invalidateMemoCountsCache;
+  }
+
+  const dayMap = new Map<string, number>();
+  for (const row of dayRowsRes.rows as Array<{ day: string; c: number }>) {
+    if (row.day) dayMap.set(row.day, Number(row.c ?? 0));
   }
 
   const today = todayISO();
@@ -301,13 +431,13 @@ export async function getMemoStats(dbOverride?: DB): Promise<MemoStatsResult> {
     cursor = addDaysYmdLocal(cursor, -1);
   }
 
-  const tagCounts = [...tagMap.entries()]
-    .map(([tag, tagCount]) => ({ tag, count: tagCount }))
+  const tagCounts = (tagRowsRes.rows as Array<{ tag: string; c: number }>)
+    .map((r) => ({ tag: r.tag, count: Number(r.c ?? 0) }))
     .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, "zh-CN"));
 
   return {
-    total: activeRows.length,
-    archived,
+    total: Number(counts.total ?? 0),
+    archived: Number(counts.archived ?? 0),
     streakDays,
     tagCounts,
     heatmap,

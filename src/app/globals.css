@@ -465,6 +465,13 @@
     width: 6.05rem;
   }
 
+  .logo-mark-sidebar {
+    height: 2.75rem;
+    width: 7.85rem;
+    -webkit-mask-position: center;
+    mask-position: center;
+  }
+
   .grain::before {
     content: "";
     position: fixed;
@@ -777,24 +784,6 @@
   }
 
   /* Wensity Switch transitions */
-  [data-slot="switch-control"] [data-slot="switch-knob"] {
-    transition: transform var(--primitive-motion-moderate) var(--primitive-ease);
-  }
-  [data-slot="switch-control"][data-checked] [data-slot="switch-knob"][data-size="sm"] {
-    transform: translateX(16px);
-  }
-  [data-slot="switch-control"][data-checked] [data-slot="switch-knob"][data-size="md"] {
-    transform: translateX(20px);
-  }
-  [data-slot="switch-control"][data-checked] [data-slot="switch-knob"][data-size="lg"] {
-    transform: translateX(24px);
-  }
-  [data-slot="switch-control"] [data-slot="switch-segment-indicator"] {
-    transition: transform var(--primitive-motion-moderate) var(--primitive-ease);
-  }
-  [data-slot="switch-control"][data-checked] [data-slot="switch-segment-indicator"] {
-    transform: translateX(100%);
-  }
   [data-slot="switch-power-icon"] {
     position: absolute;
     inset: 0;

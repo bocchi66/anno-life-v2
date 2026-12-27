@@ -5,7 +5,15 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Loader2, LockKeyhole } from "lucide-react";
 import { safeNextPath } from "@/lib/utils";
 
-export function LoginForm({ next, hint }: { next?: string; hint: string | null }) {
+export function LoginForm({
+  next,
+  defaultHome = "/",
+  hint,
+}: {
+  next?: string;
+  defaultHome?: string;
+  hint: string | null;
+}) {
   const router = useRouter();
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +35,7 @@ export function LoginForm({ next, hint }: { next?: string; hint: string | null }
         setLoading(false);
         return;
       }
-      router.replace(safeNextPath(next));
+      router.replace(next ? safeNextPath(next) : safeNextPath(defaultHome));
       router.refresh();
     } catch {
       setError("网络错误，请重试");

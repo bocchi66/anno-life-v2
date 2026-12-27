@@ -2,6 +2,7 @@ import { inArray } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { handleRouteError, ok, readJson } from "@/lib/api";
 import { authenticateV1Request } from "@/lib/api-tokens";
+import { invalidateMemoCountsCache } from "@/lib/perf-cache";
 import { getMemoWithRelations, listMemosWithRelations, mergeMemoTags } from "@/lib/memos";
 import { memoCreateSchema } from "@/lib/validation";
 
@@ -67,6 +68,7 @@ export async function POST(request: Request) {
     }
 
     const hydrated = await getMemoWithRelations(created.id, db);
+    invalidateMemoCountsCache(db);
     return ok(hydrated, null, 201);
   } catch (error) {
     return handleRouteError(error);

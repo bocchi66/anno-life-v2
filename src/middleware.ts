@@ -20,14 +20,22 @@ function isPublic(pathname: string) {
 
 export async function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
-  const token = request.cookies.get(SESSION_COOKIE)?.value;
-  const session = await readSessionToken(token);
 
-  if (pathname === "/login" && session) {
-    return NextResponse.redirect(new URL("/", request.url));
+  // Short-circuit public assets/endpoints (/api/image, /icons, /fonts, /api/health, etc.)
+  // before running WebCrypto HMAC verification. Only /login checks session to redirect signed-in users.
+  if (isPublic(pathname)) {
+    if (pathname === "/login") {
+      const token = request.cookies.get(SESSION_COOKIE)?.value;
+      const session = await readSessionToken(token);
+      if (session) {
+        return NextResponse.redirect(new URL("/", request.url));
+      }
+    }
+    return NextResponse.next();
   }
 
-  if (isPublic(pathname)) return NextResponse.next();
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
+  const session = await readSessionToken(token);
 
   if (!session) {
     const isBearerPat = /^Bearer\s+anon_pat_/i.test((request.headers.get("authorization") ?? "").trim());

@@ -30,14 +30,22 @@ function fromBase64Url(value: string): Uint8Array {
   return bytes;
 }
 
+let cachedHmacKey: { secret: string; promise: Promise<CryptoKey> } | null = null;
+
 async function key(secret: string): Promise<CryptoKey> {
-  return crypto.subtle.importKey(
-    "raw",
-    encoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign", "verify"],
-  );
+  if (!cachedHmacKey || cachedHmacKey.secret !== secret) {
+    cachedHmacKey = {
+      secret,
+      promise: crypto.subtle.importKey(
+        "raw",
+        encoder.encode(secret),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign", "verify"],
+      ),
+    };
+  }
+  return cachedHmacKey.promise;
 }
 
 export async function createSessionToken(

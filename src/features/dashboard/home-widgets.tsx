@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { formatHabitFrequency, type HabitItem } from "@/features/habits/types";
 import { MemoComposer } from "@/features/memos/memo-composer";
 import type { MemoAttachment, MemoItem } from "@/features/memos/types";
+import { extractTagsFromContent, splitTextWithTags } from "@/lib/memo-tags";
 import {
   formatTaskDateSpan,
   formatTimeRange,
@@ -59,6 +60,7 @@ export function HomeTasksCard({
       setTasks((prev) => [created, ...prev].slice(0, 8));
       setOpenCount((c) => c + 1);
       setQuickTitle("");
+      window.dispatchEvent(new CustomEvent("anon:workbench-counts", { detail: { openTasksDelta: 1 } }));
       toast.success("已添加到今日待办");
       router.refresh();
     } catch (error) {
@@ -88,6 +90,7 @@ export function HomeTasksCard({
       });
       if (!data.nextTask) {
         setOpenCount((c) => Math.max(0, c - 1));
+        window.dispatchEvent(new CustomEvent("anon:workbench-counts", { detail: { openTasksDelta: -1 } }));
       }
       toast.success(
         data.nextTask ? `已完成「${task.title}」，已自动生成下期任务` : `已完成「${task.title}」`,
@@ -263,6 +266,7 @@ export function HomeMemosCard({
         }),
       });
       setMemos((prev) => [created, ...prev].slice(0, 4));
+      window.dispatchEvent(new CustomEvent("anon:workbench-counts", { detail: { memosDelta: 1 } }));
       toast.success("已发送一条 Memo");
       router.refresh();
     } catch (error) {
@@ -292,40 +296,64 @@ export function HomeMemosCard({
 
       {memos.length ? (
         <ul className="space-y-2.5">
-          {memos.map((memo) => (
-            <li key={memo.id} className="surface-card p-3.5 transition-colors hover:border-line-strong">
-              <div className="flex items-start justify-between gap-2">
-                <p className="line-clamp-3 whitespace-pre-wrap text-sm leading-relaxed text-ink-soft">
-                  {memo.content}
-                </p>
-                {memo.pinned ? <Pin className="mt-0.5 size-3.5 shrink-0 text-[var(--accent)]" /> : null}
-              </div>
+          {memos.map((memo) => {
+            const inlineTags = new Set(extractTagsFromContent(memo.content));
+            const extraTags = memo.tags.filter((tag) => !inlineTags.has(tag));
 
-              {memo.attachments.length > 0 ? (
-                <div className="mt-2.5 flex flex-wrap gap-1.5">
-                  {memo.attachments.slice(0, 4).map((att) => (
-                    <a
-                      key={att.id}
-                      href={att.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="size-12 overflow-hidden rounded-lg border border-line bg-surface-2"
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={att.url} alt={att.filename} className="size-full object-cover" />
-                    </a>
-                  ))}
+            return (
+              <li key={memo.id} className="surface-card p-3.5 transition-colors hover:border-line-strong">
+                <div className="flex items-start justify-between gap-2" data-section="memos">
+                  <CompactMemoPreview
+                    content={memo.content}
+                    onTagClick={(tag) => router.push(`/memos?tag=${encodeURIComponent(tag)}`)}
+                  />
+                  {memo.pinned ? <Pin className="mt-0.5 size-3.5 shrink-0 text-[var(--accent)]" /> : null}
                 </div>
-              ) : null}
 
-              <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-muted">
-                <span className="truncate text-[var(--accent)]">
-                  {memo.tags.map((t) => `#${t}`).join(" ")}
-                </span>
-                <span className="shrink-0 font-mono">{formatRelative(memo.createdAt)}</span>
-              </div>
-            </li>
-          ))}
+                {memo.attachments.length > 0 ? (
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {memo.attachments.slice(0, 4).map((att) => (
+                      <a
+                        key={att.id}
+                        href={att.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="size-12 overflow-hidden rounded-lg border border-line bg-surface-2"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={att.url}
+                          alt={att.filename}
+                          width={48}
+                          height={48}
+                          loading="lazy"
+                          decoding="async"
+                          className="size-full object-cover"
+                        />
+                      </a>
+                    ))}
+                  </div>
+                ) : null}
+
+                <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-muted" data-section="memos">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1">
+                    {extraTags.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => router.push(`/memos?tag=${encodeURIComponent(tag)}`)}
+                        className="inline-flex items-center rounded-md border border-[color-mix(in_srgb,var(--section)_24%,transparent)] bg-[color-mix(in_srgb,var(--section)_10%,transparent)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--section)] hover:bg-[color-mix(in_srgb,var(--section)_18%,transparent)]"
+                      >
+                        <span className="mr-0.5 opacity-65">#</span>
+                        {tag}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="shrink-0 font-mono">{formatRelative(memo.createdAt)}</span>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <div className="surface-card border-dashed px-4 py-8 text-center">
@@ -336,6 +364,44 @@ export function HomeMemosCard({
         </div>
       )}
     </section>
+  );
+}
+
+function CompactMemoPreview({
+  content,
+  onTagClick,
+}: {
+  content: string;
+  onTagClick: (tag: string) => void;
+}) {
+  const cleaned = content
+    .replace(/```[\s\S]*?```/g, "[代码块]")
+    .replace(/^[#>\-*+\s]+(?=\S)/gm, (m) => (m.trim().startsWith("#") && !m.includes(" ") ? m : ""))
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .trim();
+  const tokens = splitTextWithTags(cleaned);
+
+  return (
+    <p className="line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-ink-soft">
+      {tokens.map((token, idx) =>
+        token.type === "tag" ? (
+          <button
+            key={idx}
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onTagClick(token.value);
+            }}
+            className="mx-0.5 inline-flex items-baseline rounded-md border border-[color-mix(in_srgb,var(--section)_24%,transparent)] bg-[color-mix(in_srgb,var(--section)_11%,transparent)] px-1.5 py-[1px] align-baseline text-[0.87em] font-medium leading-[1.35] text-[var(--section)] hover:bg-[color-mix(in_srgb,var(--section)_18%,transparent)]"
+          >
+            <span className="mr-0.5 select-none opacity-65">#</span>
+            {token.value}
+          </button>
+        ) : (
+          <span key={idx}>{token.value}</span>
+        ),
+      )}
+    </p>
   );
 }
 

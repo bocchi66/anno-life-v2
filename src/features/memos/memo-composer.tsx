@@ -1,11 +1,13 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Hash, ImagePlus, Loader2, Send, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { uploadImageFile, type MemoAttachment } from "./types";
+
+const CURSOR_HASH_RE = /(?:^|[\s(（【\[,，;；:：])#([^\s#]{0,32})$/;
 
 export function MemoComposer({
   initialContent = "",
@@ -27,27 +29,40 @@ export function MemoComposer({
   autoFocus?: boolean;
 }) {
   const [content, setContent] = useState(initialContent);
+  const [cursorPos, setCursorPos] = useState(initialContent.length);
   const [attachments, setAttachments] = useState<MemoAttachment[]>(initialAttachments);
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [showTags, setShowTags] = useState(false);
+  const [activeSuggestionIdx, setActiveSuggestionIdx] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sessionUploadedIdsRef = useRef<Set<string>>(new Set());
 
-  const activeHashPrefix = useMemo(() => {
-    const match = /(?:^|\s)#([^\s#]{0,24})$/.exec(content);
-    return match ? match[1] ?? "" : null;
-  }, [content]);
+  const activeHashMatch = useMemo(() => {
+    const beforeCursor = content.slice(0, Math.min(cursorPos, content.length));
+    const match = CURSOR_HASH_RE.exec(beforeCursor);
+    if (!match) return null;
+    const prefix = match[1] ?? "";
+    const hashEnd = beforeCursor.length;
+    const hashStart = hashEnd - prefix.length - 1;
+    return { start: hashStart, end: hashEnd, prefix };
+  }, [content, cursorPos]);
 
   const suggestedTags = useMemo(() => {
-    if (activeHashPrefix !== null) {
-      const q = activeHashPrefix.toLowerCase();
-      return availableTags.filter((t) => t.toLowerCase().includes(q)).slice(0, 8);
+    if (activeHashMatch) {
+      const q = activeHashMatch.prefix.toLowerCase();
+      return availableTags
+        .filter((t) => t.toLowerCase().includes(q))
+        .slice(0, 8);
     }
     if (showTags) return availableTags.slice(0, 10);
     return [];
-  }, [activeHashPrefix, availableTags, showTags]);
+  }, [activeHashMatch, availableTags, showTags]);
+
+  useEffect(() => {
+    setActiveSuggestionIdx(0);
+  }, [activeHashMatch?.prefix, showTags]);
 
   async function handleFiles(files: File[]) {
     const images = files.filter((f) => f.type.startsWith("image/"));
@@ -81,16 +96,37 @@ export function MemoComposer({
   }
 
   function insertTag(tag: string) {
-    if (activeHashPrefix !== null) {
-      setContent((prev) => prev.replace(/#[^\s#]*$/, `#${tag} `));
+    let nextValue = content;
+    let nextCaret = content.length;
+
+    if (activeHashMatch) {
+      const before = content.slice(0, activeHashMatch.start);
+      const after = content.slice(activeHashMatch.end);
+      const needsSpace = after.length === 0 || !/^\s/.test(after);
+      const inserted = `#${tag}${needsSpace ? " " : ""}`;
+      nextValue = `${before}${inserted}${after}`;
+      nextCaret = before.length + inserted.length;
     } else {
-      setContent((prev) => {
-        const sep = prev && !/\s$/.test(prev) ? " " : "";
-        return `${prev}${sep}#${tag} `;
-      });
+      const pos = Math.min(cursorPos, content.length);
+      const before = content.slice(0, pos);
+      const after = content.slice(pos);
+      const leadSpace = before && !/\s$/.test(before) ? " " : "";
+      const trailSpace = after.length === 0 || !/^\s/.test(after) ? " " : "";
+      const inserted = `${leadSpace}#${tag}${trailSpace}`;
+      nextValue = `${before}${inserted}${after}`;
+      nextCaret = before.length + inserted.length;
     }
+
+    setContent(nextValue);
+    setCursorPos(nextCaret);
     setShowTags(false);
-    textareaRef.current?.focus();
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(nextCaret, nextCaret);
+      }
+    });
   }
 
   async function submit() {
@@ -105,6 +141,7 @@ export function MemoComposer({
       });
       if (!initialContent) {
         setContent("");
+        setCursorPos(0);
         setAttachments([]);
         setShowTags(false);
         sessionUploadedIdsRef.current.clear();
@@ -114,18 +151,57 @@ export function MemoComposer({
     }
   }
 
+  function syncCursor(el: HTMLTextAreaElement) {
+    setCursorPos(el.selectionStart ?? el.value.length);
+  }
+
   return (
     <div className="surface-card p-4">
       <textarea
         ref={textareaRef}
         autoFocus={autoFocus}
         value={content}
-        onChange={(e) => setContent(e.target.value)}
+        onChange={(e) => {
+          setContent(e.target.value);
+          setCursorPos(e.target.selectionStart ?? e.target.value.length);
+        }}
+        onClick={(e) => syncCursor(e.currentTarget)}
+        onKeyUp={(e) => syncCursor(e.currentTarget)}
+        onSelect={(e) => syncCursor(e.currentTarget)}
         onPaste={handlePaste}
         onKeyDown={(e) => {
           if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
             e.preventDefault();
             void submit();
+            return;
+          }
+
+          if (suggestedTags.length > 0 && (activeHashMatch || showTags)) {
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setActiveSuggestionIdx((prev) => (prev + 1) % suggestedTags.length);
+              return;
+            }
+            if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setActiveSuggestionIdx(
+                (prev) => (prev - 1 + suggestedTags.length) % suggestedTags.length,
+              );
+              return;
+            }
+            if ((e.key === "Enter" || e.key === "Tab") && activeHashMatch) {
+              const chosen = suggestedTags[activeSuggestionIdx];
+              if (chosen) {
+                e.preventDefault();
+                insertTag(chosen);
+                return;
+              }
+            }
+            if (e.key === "Escape") {
+              e.preventDefault();
+              setShowTags(false);
+              return;
+            }
           }
         }}
         placeholder={placeholder}
@@ -141,7 +217,15 @@ export function MemoComposer({
               className="group relative size-18 overflow-hidden rounded-xl border border-line bg-surface-2"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={att.url} alt={att.filename} className="size-full object-cover" />
+              <img
+                src={att.url}
+                alt={att.filename}
+                width={72}
+                height={72}
+                loading="lazy"
+                decoding="async"
+                className="size-full object-cover"
+              />
               <button
                 type="button"
                 onClick={() => {
@@ -162,17 +246,31 @@ export function MemoComposer({
       ) : null}
 
       {suggestedTags.length > 0 ? (
-        <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-line/60 pt-2.5">
-          {suggestedTags.map((tag) => (
-            <button
-              key={tag}
-              type="button"
-              onClick={() => insertTag(tag)}
-              className="rounded-full border border-line bg-surface-2 px-2.5 py-0.5 text-xs text-ink-soft transition-colors hover:border-line-strong hover:text-ink"
-            >
-              #{tag}
-            </button>
-          ))}
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-line/60 pt-2.5">
+          {suggestedTags.map((tag, idx) => {
+            const highlighted = activeHashMatch && idx === activeSuggestionIdx;
+            return (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => insertTag(tag)}
+                className={cn(
+                  "inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium transition-colors",
+                  highlighted
+                    ? "border-[color-mix(in_srgb,var(--section)_55%,transparent)] bg-[color-mix(in_srgb,var(--section)_20%,transparent)] text-[var(--section)] ring-1 ring-[color-mix(in_srgb,var(--section)_35%,transparent)]"
+                    : "border-[color-mix(in_srgb,var(--section)_24%,transparent)] bg-[color-mix(in_srgb,var(--section)_10%,transparent)] text-[var(--section)] hover:bg-[color-mix(in_srgb,var(--section)_18%,transparent)]",
+                )}
+              >
+                <span className="mr-0.5 opacity-65">#</span>
+                {tag}
+              </button>
+            );
+          })}
+          {activeHashMatch ? (
+            <span className="ml-auto hidden font-mono text-[11px] text-muted sm:inline">
+              ↑↓ 选择 · Enter/Tab 插入
+            </span>
+          ) : null}
         </div>
       ) : null}
 
@@ -205,10 +303,23 @@ export function MemoComposer({
             size="sm"
             variant="ghost"
             onClick={() => {
-              if (activeHashPrefix === null) {
-                setShowTags((v) => !v);
-                setContent((prev) => `${prev}${prev && !/\s$/.test(prev) ? " " : ""}#`);
-                textareaRef.current?.focus();
+              if (!activeHashMatch) {
+                const pos = Math.min(cursorPos, content.length);
+                const before = content.slice(0, pos);
+                const after = content.slice(pos);
+                const lead = before && !/\s$/.test(before) ? " " : "";
+                const nextValue = `${before}${lead}#${after}`;
+                const nextCaret = before.length + lead.length + 1;
+                setShowTags(true);
+                setContent(nextValue);
+                setCursorPos(nextCaret);
+                requestAnimationFrame(() => {
+                  const el = textareaRef.current;
+                  if (el) {
+                    el.focus();
+                    el.setSelectionRange(nextCaret, nextCaret);
+                  }
+                });
               } else {
                 setShowTags((v) => !v);
               }

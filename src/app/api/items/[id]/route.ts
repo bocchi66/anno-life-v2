@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { fail, handleRouteError, ok, readJson } from "@/lib/api";
+import { invalidateArchiveCaches } from "@/lib/perf-cache";
 import { getItemBundle } from "@/lib/items";
 import { isUuid, itemUpdateSchema } from "@/lib/validation";
 
@@ -53,6 +54,7 @@ export async function PATCH(request: Request, ctx: Ctx) {
     if (data.languages !== undefined) updates.languages = data.languages;
 
     const [updated] = await db.update(schema.items).set(updates).where(eq(schema.items.id, id)).returning();
+    invalidateArchiveCaches(db);
     return ok(updated);
   } catch (error) {
     return handleRouteError(error);

@@ -64,6 +64,13 @@
       "when": 1798330000000,
       "tag": "0008_workbench_m3",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798370000000,
+      "tag": "0009_perf_indexes",
+      "breakpoints": true
     }
   ]
 }

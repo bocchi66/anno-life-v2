@@ -1,13 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useTheme } from "@/components/providers";
 
 /**
  * Glass light/dark switch ported from `doc/button.html`.
- * A WebGL canvas draws the track, the frosted knob, the orbiting light strip
- * and the pixel moon/sun icons; the knob can be clicked or dragged.
+ * A WebGL canvas renders strictly inside the Appearance card (no document-level
+ * portal) so the rest of the Settings page preserves the app's --bg canvas.
  */
 const FRAGMENT_SHADER = `
 precision highp float;
@@ -69,9 +68,9 @@ float angMask(vec2 q, float sigma) {
 
 vec3 scene(vec2 p, float blur) {
   float w = px + blur;
-  // Base background matches the app's --bg tokens so this page looks identical
-  // to the rest of the app; only the switch's glow tints the surrounding area.
-  vec3 col = mix(vec3(0.0392, 0.0392, 0.0431), vec3(0.9686, 0.9608, 0.9412), uTheme);
+  // Base background matches the Apple HIG surface-card tokens (#1c1c1e / #ffffff)
+  // so the card matches the rest of the app cleanly; only the switch's glow tints around the knob.
+  vec3 col = mix(vec3(0.1098, 0.1098, 0.1176), vec3(1.0, 1.0, 1.0), uTheme);
 
   float sdT = sdRBox(p, uTrackH, uTrackR);
   float inT = smoothstep(w, -w, sdT);
@@ -259,6 +258,7 @@ export function GlassThemeToggle() {
   const setThemeRef = useRef(setTheme);
   setThemeRef.current = setTheme;
   const stateRef = useRef<{ p: number; v: number; target: number; dragging: boolean } | null>(null);
+  const wakeRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -270,6 +270,7 @@ export function GlassThemeToggle() {
     if (!st) return;
     st.target = theme === "light" ? 1 : 0;
     if (modeRef.current) modeRef.current.textContent = theme === "light" ? "DAY" : "NIGHT";
+    wakeRef.current?.();
   }, [theme]);
 
   useEffect(() => {
@@ -284,7 +285,7 @@ export function GlassThemeToggle() {
     const gl = canvas.getContext("webgl", {
       antialias: false,
       alpha: false,
-      powerPreference: "high-performance",
+      powerPreference: "default",
     });
     if (!gl) {
       setFailed(true);
@@ -406,6 +407,7 @@ export function GlassThemeToggle() {
       const day = value > 0.5;
       modeEl.textContent = day ? "DAY" : "NIGHT";
       setThemeRef.current(day ? "light" : "dark");
+      scheduleFrame();
     };
     modeEl.textContent = st.target > 0.5 ? "DAY" : "NIGHT";
 
@@ -429,22 +431,37 @@ export function GlassThemeToggle() {
 
     let dpr = 1;
     let S = 1;
-    let vw = 0;
-    let vh = 0;
+    let bw = 0;
+    let bh = 0;
+    let trackCx = 0;
+    let trackCy = 0;
+
+    let isVisible = true;
+    let isDocVisible = typeof document === "undefined" ? true : document.visibilityState === "visible";
+    const reducedMotionQuery =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : null;
+    let frameId = 0;
+
+    const scheduleFrame = () => {
+      if (frameId || !isVisible || !isDocVisible) return;
+      last = performance.now();
+      frameId = requestAnimationFrame(frame);
+    };
+    wakeRef.current = scheduleFrame;
 
     const resize = () => {
       dpr = Math.min(window.devicePixelRatio || 1, 2);
-      vw = window.innerWidth;
-      vh = window.innerHeight;
-      S = Math.max(0.7, Math.min(1.5, Math.min(vw / 480, vh / 520)));
-      canvas.width = Math.round(vw * dpr);
-      canvas.height = Math.round(vh * dpr);
+      bw = Math.max(1, box.clientWidth);
+      bh = Math.max(1, box.clientHeight);
+      S = Math.max(0.7, Math.min(1.15, Math.min(bw / 360, bh / 240)));
+      canvas.width = Math.max(1, Math.round(bw * dpr));
+      canvas.height = Math.max(1, Math.round(bh * dpr));
       gl.viewport(0, 0, canvas.width, canvas.height);
 
-      const bw = box.clientWidth;
-      const bh = box.clientHeight;
-      const trackCx = bw / 2;
-      const trackCy = bh / 2 - 10 * S;
+      trackCx = bw / 2;
+      trackCy = bh / 2 - 12 * S;
       Object.assign(sw.style, {
         left: `${trackCx - (TRACK_W * S) / 2}px`,
         top: `${trackCy - (TRACK_H * S) / 2}px`,
@@ -452,12 +469,12 @@ export function GlassThemeToggle() {
         height: `${TRACK_H * S}px`,
         borderRadius: `${TRACK_R * S}px`,
       });
-      cap.style.top = `${trackCy + (TRACK_H / 2 + 30) * S}px`;
+      cap.style.top = `${trackCy + (TRACK_H / 2 + 26) * S}px`;
+      scheduleFrame();
     };
     const observer = new ResizeObserver(resize);
     observer.observe(box);
     window.addEventListener("resize", resize);
-    resize();
 
     let drag: { x0: number; p0: number; moved: boolean; lx: number; lt: number } | null = null;
     const rubber = (x: number) =>
@@ -468,6 +485,7 @@ export function GlassThemeToggle() {
       drag = { x0: event.clientX, p0: st.p, moved: false, lx: st.p, lt: performance.now() };
       st.dragging = true;
       st.v = 0;
+      scheduleFrame();
     };
     const onPointerMove = (event: PointerEvent) => {
       if (!drag) return;
@@ -481,6 +499,7 @@ export function GlassThemeToggle() {
       drag.lx = np;
       drag.lt = now;
       st.p = np;
+      scheduleFrame();
     };
     const endDrag = () => {
       if (!drag) return;
@@ -521,13 +540,19 @@ export function GlassThemeToggle() {
     };
 
     let last = performance.now();
-    let frameId = 0;
     const frame = (now: number) => {
+      frameId = 0;
+      if (!isVisible || !isDocVisible) return;
+
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const t = now / 1000;
+      const reduced = reducedMotionQuery?.matches ?? false;
 
-      if (!st.dragging) {
+      if (reduced) {
+        st.p = st.target;
+        st.v = 0;
+      } else if (!st.dragging) {
         const K = 190;
         const C = 2 * Math.sqrt(K) * 0.66;
         const n = Math.ceil(dt / 0.004);
@@ -551,7 +576,7 @@ export function GlassThemeToggle() {
       const thT = side > 0 ? -Math.PI / 2 + Math.PI * pc : -Math.PI / 2 - Math.PI * pc;
       let dth = thT - theta;
       dth = Math.atan2(Math.sin(dth), Math.cos(dth));
-      theta += dth * (1 - Math.exp(-dt * 22));
+      theta = reduced ? thT : theta + dth * (1 - Math.exp(-dt * 22));
       const dx = Math.cos(theta);
       const dy = Math.sin(theta);
       let lo = 0;
@@ -562,20 +587,32 @@ export function GlassThemeToggle() {
         else hi = m;
       }
 
+      let maxPixDelta = 0;
       const ns = Math.ceil(dt / 0.004);
       const h = dt / ns;
       pix.forEach((P, i) => {
         const [tx, ty, e, s] = pixTarget(P, pc);
-        const C = 2 * Math.sqrt(P.k) * P.z;
-        for (let j = 0; j < ns; j += 1) {
-          P.vx += (P.k * (tx - P.x) - C * P.vx) * h;
-          P.vy += (P.k * (ty - P.y) - C * P.vy) * h;
-          P.x += P.vx * h;
-          P.y += P.vy * h;
+        if (reduced) {
+          P.x = tx;
+          P.y = ty;
+          P.vx = 0;
+          P.vy = 0;
+        } else {
+          const C = 2 * Math.sqrt(P.k) * P.z;
+          for (let j = 0; j < ns; j += 1) {
+            P.vx += (P.k * (tx - P.x) - C * P.vx) * h;
+            P.vy += (P.k * (ty - P.y) - C * P.vy) * h;
+            P.x += P.vx * h;
+            P.y += P.vy * h;
+          }
+          const delta = Math.abs(tx - P.x) + Math.abs(ty - P.y) + Math.abs(P.vx) + Math.abs(P.vy);
+          if (delta > maxPixDelta) maxPixDelta = delta;
         }
         let sc = 1 - 0.34 * s;
-        if (P.star) sc *= 1 - (1 - e) * 0.35 * (0.5 + 0.5 * Math.sin(t * 2.1 + P.ph));
-        if (P.ray) sc *= 1 - e * 0.08 * (0.5 + 0.5 * Math.sin(t * 1.6 - Math.hypot(P.sx, P.sy) * 0.08));
+        if (!reduced) {
+          if (P.star) sc *= 1 - (1 - e) * 0.35 * (0.5 + 0.5 * Math.sin(t * 2.1 + P.ph));
+          if (P.ray) sc *= 1 - e * 0.08 * (0.5 + 0.5 * Math.sin(t * 1.6 - Math.hypot(P.sx, P.sy) * 0.08));
+        }
         pixBuf[i * 4] = P.x;
         pixBuf[i * 4 + 1] = P.y;
         pixBuf[i * 4 + 2] = e;
@@ -585,10 +622,7 @@ export function GlassThemeToggle() {
       const shaderTheme = sstep(0.18, 0.82, pc);
       cap.classList.toggle("glass-toggle-dark", shaderTheme > 0.5);
 
-      const rect = sw.getBoundingClientRect();
-      const originX = rect.left + rect.width / 2;
-      const originY = rect.top + rect.height / 2;
-      gl.uniform2f(U.uOrigin, originX * dpr, (vh - originY) * dpr);
+      gl.uniform2f(U.uOrigin, trackCx * dpr, (bh - trackCy) * dpr);
       gl.uniform1f(U.uDpr, dpr);
       gl.uniform1f(U.uS, S);
       gl.uniform2f(U.uTrackH, TRACK_W / 2, TRACK_H / 2);
@@ -607,12 +641,40 @@ export function GlassThemeToggle() {
       gl.uniform1i(U.uN, N);
       gl.uniform4fv(U.uPix, pixBuf);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      frameId = requestAnimationFrame(frame);
+
+      const settled =
+        !st.dragging &&
+        Math.abs(st.v) < 1e-3 &&
+        Math.abs(st.p - st.target) < 1e-3 &&
+        Math.abs(dth) < 1e-3 &&
+        maxPixDelta < 0.05;
+      if (!reduced && !settled) {
+        frameId = requestAnimationFrame(frame);
+      }
     };
-    frameId = requestAnimationFrame(frame);
+
+    const io =
+      typeof IntersectionObserver === "function"
+        ? new IntersectionObserver((entries) => {
+            isVisible = entries[0]?.isIntersecting ?? true;
+            if (isVisible) scheduleFrame();
+          })
+        : null;
+    io?.observe(box);
+
+    const onVisibilityChange = () => {
+      isDocVisible = document.visibilityState === "visible";
+      if (isDocVisible) scheduleFrame();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    resize();
+    scheduleFrame();
 
     return () => {
       cancelAnimationFrame(frameId);
+      io?.disconnect();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       observer.disconnect();
       window.removeEventListener("resize", resize);
       sw.removeEventListener("pointerdown", onPointerDown);
@@ -622,21 +684,17 @@ export function GlassThemeToggle() {
       sw.removeEventListener("click", onClick);
       sw.removeEventListener("keydown", onKeyDown);
       stateRef.current = null;
+      wakeRef.current = null;
     };
   }, [mounted]);
 
   return (
-    <div ref={boxRef} className="relative h-[260px]">
-      {mounted
-        ? createPortal(
-            <canvas
-              ref={canvasRef}
-              className="pointer-events-none fixed inset-0 -z-10 h-screen w-screen"
-              aria-hidden
-            />,
-            document.body,
-          )
-        : null}
+    <div ref={boxRef} className="surface-card relative h-[220px] overflow-hidden">
+      <canvas
+        ref={canvasRef}
+        className="pointer-events-none absolute inset-0 h-full w-full"
+        aria-hidden
+      />
       {failed ? (
         <div className="absolute inset-0 grid place-items-center px-6 text-center text-xs text-muted">
           当前浏览器不支持 WebGL，暂时无法显示玻璃开关。请使用侧边栏底部的主题切换。

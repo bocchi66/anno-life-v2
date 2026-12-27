@@ -1,4 +1,4 @@
-import { count, eq } from "drizzle-orm";
+import { asc, count, desc, eq, inArray } from "drizzle-orm";
 import { getDb, schema, type DB } from "@/db";
 import { serializeHabit, type HabitItem } from "@/features/habits/types";
 import { serializeMemo, type MemoItem } from "@/features/memos/types";
@@ -8,7 +8,7 @@ import { inProgressEntries, type LibraryEntry } from "@/lib/library";
 import { getMemoStats, listMemosWithRelations } from "@/lib/memos";
 import type { SectionKey } from "@/lib/media";
 import { overviewStats, type OverviewStats } from "@/lib/stats";
-import { listTasksWithSubtasks } from "@/lib/tasks";
+import { attachSubtasks } from "@/lib/tasks";
 import { toDateOnly, todayISO } from "@/lib/utils";
 
 const PRIORITY_RANK: Record<string, number> = { p1: 1, p2: 2, p3: 3, p4: 4 };
@@ -53,7 +53,16 @@ export async function getDashboardSnapshot(dbArg?: DB): Promise<DashboardSnapsho
     overview,
     continuing,
   ] = await Promise.all([
-    listTasksWithSubtasks({ statuses: ["todo", "in_progress"] }, db),
+    db
+      .select()
+      .from(schema.tasks)
+      .where(inArray(schema.tasks.status, ["todo", "in_progress"]))
+      .orderBy(
+        asc(schema.tasks.sortOrder),
+        asc(schema.tasks.dueDate),
+        asc(schema.tasks.priority),
+        desc(schema.tasks.createdAt),
+      ),
     listMemosWithRelations({ archived: false, pageSize: 4 }, db),
     getMemoStats(db),
     db
@@ -91,12 +100,14 @@ export async function getDashboardSnapshot(dbArg?: DB): Promise<DashboardSnapsho
     .slice(-7)
     .reduce((sum, cell) => sum + cell.count, 0);
 
+  const topTasks = await attachSubtasks(sortedTasks.slice(0, 8), db);
+
   return {
     todayYmd,
     year,
     openTaskCount: allOpenTasks.length,
     todayTaskCount,
-    tasks: sortedTasks.slice(0, 8).map(serializeTask),
+    tasks: topTasks.map(serializeTask),
     memoCount: memoStats.total,
     memoWeekCount,
     docCount: Number(docCount ?? 0),

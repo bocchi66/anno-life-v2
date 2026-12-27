@@ -37,22 +37,23 @@ export async function listActivity(params: ActivityQuery = {}): Promise<{
   if (params.to) conditions.push(lt(schema.logs.occurredAt, new Date(params.to)));
   const where = conditions.length ? and(...conditions) : undefined;
 
-  const [{ value: total }] = await db
-    .select({ value: count() })
-    .from(schema.logs)
-    .innerJoin(schema.entries, eq(schema.entries.id, schema.logs.entryId))
-    .innerJoin(schema.items, eq(schema.items.id, schema.entries.itemId))
-    .where(where);
-
-  const rows = await db
-    .select({ log: schema.logs, entry: schema.entries, item: schema.items })
-    .from(schema.logs)
-    .innerJoin(schema.entries, eq(schema.entries.id, schema.logs.entryId))
-    .innerJoin(schema.items, eq(schema.items.id, schema.entries.itemId))
-    .where(where)
-    .orderBy(desc(schema.logs.occurredAt))
-    .limit(pageSize)
-    .offset((page - 1) * pageSize);
+  const [[{ value: total }], rows] = await Promise.all([
+    db
+      .select({ value: count() })
+      .from(schema.logs)
+      .innerJoin(schema.entries, eq(schema.entries.id, schema.logs.entryId))
+      .innerJoin(schema.items, eq(schema.items.id, schema.entries.itemId))
+      .where(where),
+    db
+      .select({ log: schema.logs, entry: schema.entries, item: schema.items })
+      .from(schema.logs)
+      .innerJoin(schema.entries, eq(schema.entries.id, schema.logs.entryId))
+      .innerJoin(schema.items, eq(schema.items.id, schema.entries.itemId))
+      .where(where)
+      .orderBy(desc(schema.logs.occurredAt))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize),
+  ]);
 
   return { rows, total, page, pageSize };
 }

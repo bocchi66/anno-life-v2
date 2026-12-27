@@ -3,6 +3,12 @@ import { getDb, schema } from "@/db";
 import { fail, handleRouteError, ok, readJson } from "@/lib/api";
 import { rejectRevokedSession } from "@/lib/session";
 import { publicSettings, SECRET_SETTING_KEYS, SETTING_DEFAULTS, setSettings } from "@/lib/settings";
+import {
+  parseHiddenModules,
+  resolveDefaultHomePath,
+  resolveDisplayName,
+  serializeHiddenModules,
+} from "@/lib/workbench-prefs";
 import { PROVIDERS, providerStatuses } from "@/providers";
 import type { ProviderId } from "@/db/schema";
 import { MEDIA_TYPES } from "@/lib/media";
@@ -81,7 +87,17 @@ export async function PATCH(request: Request) {
       if (!(key in SETTING_DEFAULTS)) continue;
       if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") continue;
       if (typeof value === "string" && value.includes("•")) continue;
-      patch[key] = value;
+      if (key === "app.displayName") {
+        patch[key] = resolveDisplayName(value);
+      } else if (key === "workbench.defaultHome") {
+        patch[key] = resolveDefaultHomePath(value);
+      } else if (key === "workbench.hiddenModules") {
+        patch[key] = serializeHiddenModules(parseHiddenModules(value));
+      } else if (key === "workbench.sidebarArchiveOpen") {
+        patch[key] = Boolean(value);
+      } else {
+        patch[key] = value;
+      }
     }
     if (!Object.keys(patch).length) return fail("VALIDATION_ERROR", "没有可更新的设置项", 422);
 

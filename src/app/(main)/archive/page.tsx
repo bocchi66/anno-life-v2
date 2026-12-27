@@ -15,7 +15,7 @@ import { Cover } from "@/components/media/cover";
 import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { inProgressEntries, sectionCounts } from "@/lib/library";
+import { inProgressEntries } from "@/lib/library";
 import {
   monthlyCompletions,
   overviewStats,
@@ -55,13 +55,12 @@ function greeting(hour: number) {
 export default async function DashboardPage() {
   const now = new Date();
   const year = now.getFullYear();
-  const [overview, months, continuing, activity, streak, counts] = await Promise.all([
+  const [overview, months, continuing, activity, streak] = await Promise.all([
     overviewStats(year),
     monthlyCompletions(year),
     inProgressEntries(4),
     recentActivity(8),
     activityStreak(year),
-    sectionCounts("games"),
   ]);
 
   const totalEntries = Object.values(overview.totals).reduce((sum, n) => sum + n, 0);
@@ -294,7 +293,7 @@ export default async function DashboardPage() {
 
       {!isEmpty ? (
         <section>
-          <SectionHeading eyebrow="CURATED" title="片单与精选" aside={`${counts.total} 个游戏`} href="/archive/collections" />
+          <SectionHeading eyebrow="CURATED" title="片单与精选" aside={`${overview.totals.games} 个游戏`} href="/archive/collections" />
           <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <Link
               href="/archive/collections"

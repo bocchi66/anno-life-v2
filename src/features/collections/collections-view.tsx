@@ -173,12 +173,14 @@ export function CollectionsView({ collections }: { collections: CollectionSummar
 
 export function CollectionDetail({
   collection,
+  initialEntries,
 }: {
   collection: { id: string; name: string; description?: string | null };
+  initialEntries?: LibraryEntry[];
 }) {
   const router = useRouter();
-  const [entries, setEntries] = useState<LibraryEntry[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [entries, setEntries] = useState<LibraryEntry[]>(initialEntries ?? []);
+  const [loading, setLoading] = useState(initialEntries === undefined);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<LibraryEntry[]>([]);
@@ -186,11 +188,12 @@ export function CollectionDetail({
   const [busy, setBusy] = useState<string | null>(null);
 
   useEffect(() => {
+    if (initialEntries !== undefined) return;
     apiFetch<{ entries: LibraryEntry[] }>(`/api/collections/${collection.id}`)
       .then((data) => setEntries(data.entries))
       .catch((error) => toast.error(error instanceof Error ? error.message : "加载失败"))
       .finally(() => setLoading(false));
-  }, [collection.id]);
+  }, [collection.id, initialEntries]);
 
   useEffect(() => {
     if (!open) return;

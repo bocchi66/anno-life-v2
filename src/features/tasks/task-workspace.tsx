@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CalendarDays, Kanban, LayoutGrid, ListChecks, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -13,11 +14,28 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { todayISO } from "@/lib/utils";
-import { BoardView } from "./board-view";
 import { CalendarView } from "./calendar-view";
-import { ListView } from "./list-view";
-import { QuadrantView } from "./quadrant-view";
-import { TaskDetailSheet, type TaskSavePatch } from "./task-detail-sheet";
+import type { TaskSavePatch } from "./task-detail-sheet";
+
+const BoardView = dynamic(() => import("./board-view").then((m) => m.BoardView), {
+  ssr: false,
+  loading: () => <div className="surface-card h-72 animate-pulse" />,
+});
+
+const ListView = dynamic(() => import("./list-view").then((m) => m.ListView), {
+  ssr: false,
+  loading: () => <div className="surface-card h-72 animate-pulse" />,
+});
+
+const QuadrantView = dynamic(() => import("./quadrant-view").then((m) => m.QuadrantView), {
+  ssr: false,
+  loading: () => <div className="surface-card h-72 animate-pulse" />,
+});
+
+const TaskDetailSheet = dynamic(
+  () => import("./task-detail-sheet").then((m) => m.TaskDetailSheet),
+  { ssr: false },
+);
 import {
   addDaysYmd,
   combineDateAndTimeIso,
@@ -34,11 +52,13 @@ const VIEW_MODES: TaskViewMode[] = ["calendar", "list", "quadrant", "board"];
 export function TaskWorkspace({
   initialTasks,
   initialView,
+  initialHasMoreHistory = false,
   projectOptions = [],
   goalOptions = [],
 }: {
   initialTasks: TaskItem[];
   initialView: TaskViewMode;
+  initialHasMoreHistory?: boolean;
   projectOptions?: Array<{ id: string; title: string; goalId: string | null }>;
   goalOptions?: Array<{ id: string; title: string }>;
 }) {
@@ -47,6 +67,8 @@ export function TaskWorkspace({
   const searchParams = useSearchParams();
 
   const [tasks, setTasks] = useState<TaskItem[]>(initialTasks);
+  const [hasMoreHistory, setHasMoreHistory] = useState(initialHasMoreHistory);
+  const [loadingHistory, setLoadingHistory] = useState(false);
   const [view, setView] = useState<TaskViewMode>(initialView);
   const [query, setQuery] = useState("");
   const [priorityFilter, setPriorityFilter] = useState<string>("");
@@ -66,6 +88,20 @@ export function TaskWorkspace({
   const [modalDueDate, setModalDueDate] = useState(todayISO());
   const [modalHour, setModalHour] = useState<number | undefined>(undefined);
   const [modalPriority, setModalPriority] = useState<TaskPriority>("p2");
+
+  async function loadAllHistory() {
+    if (loadingHistory || !hasMoreHistory) return;
+    setLoadingHistory(true);
+    try {
+      const allRows = await apiFetch<Parameters<typeof serializeTask>[0][]>("/api/tasks");
+      setTasks(allRows.map(serializeTask));
+      setHasMoreHistory(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "加载历史任务失败");
+    } finally {
+      setLoadingHistory(false);
+    }
+  }
 
   const visibleTasks = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -501,20 +537,36 @@ export function TaskWorkspace({
         />
       ) : null}
 
-      <TaskDetailSheet
-        task={editingTask}
-        open={Boolean(editingTask)}
-        onOpenChange={(open) => {
-          if (!open) setEditingId(null);
-        }}
-        projectOptions={projectOptions}
-        goalOptions={goalOptions}
-        onSave={handlePatch}
-        onDelete={handleDelete}
-        onAddSubtask={handleAddSubtask}
-        onToggleSubtask={handleToggleSubtask}
-        onDeleteSubtask={handleDeleteSubtask}
-      />
+      {hasMoreHistory ? (
+        <div className="flex justify-center pt-1">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            loading={loadingHistory}
+            onClick={() => void loadAllHistory()}
+          >
+            加载全部历史已完成任务
+          </Button>
+        </div>
+      ) : null}
+
+      {editingTask ? (
+        <TaskDetailSheet
+          task={editingTask}
+          open={Boolean(editingTask)}
+          onOpenChange={(open) => {
+            if (!open) setEditingId(null);
+          }}
+          projectOptions={projectOptions}
+          goalOptions={goalOptions}
+          onSave={handlePatch}
+          onDelete={handleDelete}
+          onAddSubtask={handleAddSubtask}
+          onToggleSubtask={handleToggleSubtask}
+          onDeleteSubtask={handleDeleteSubtask}
+        />
+      ) : null}
 
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
         <DialogContent

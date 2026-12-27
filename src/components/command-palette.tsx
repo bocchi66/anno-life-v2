@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import {
   BookOpen,
   CalendarCheck2,
+  CalendarDays,
+  CalendarRange,
   ChartNoAxesColumn,
   Clapperboard,
   Coins,
@@ -33,6 +35,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { useTheme } from "@/components/providers";
 import { entryDetailHref, TYPE_META } from "@/lib/media";
 import type { MediaType } from "@/db/schema";
+import type { WorkbenchModuleId } from "@/lib/workbench-prefs";
 import { cn } from "@/lib/utils";
 
 interface SearchResponse {
@@ -54,21 +57,18 @@ interface PaletteEntry {
   label: string;
   hint?: string;
   icon: React.ComponentType<{ className?: string }>;
+  moduleId?: WorkbenchModuleId;
   action: () => void;
-}
-
-function isEditableElement(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
 }
 
 export function CommandPalette({
   open,
   onOpenChange,
+  hiddenModules = [],
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  hiddenModules?: WorkbenchModuleId[];
 }) {
   const router = useRouter();
   const { theme, toggle } = useTheme();
@@ -77,23 +77,6 @@ export function CommandPalette({
   const [loading, setLoading] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        onOpenChange(!open);
-        return;
-      }
-      if (!open && event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey) {
-        if (isEditableElement(event.target)) return;
-        event.preventDefault();
-        onOpenChange(true);
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onOpenChange]);
 
   useEffect(() => {
     if (!open) {
@@ -136,29 +119,36 @@ export function CommandPalette({
     router.push(href);
   };
 
-  const staticEntries = useMemo<PaletteEntry[]>(
-    () => [
+  const hiddenKey = hiddenModules.join(",");
+
+  const staticEntries = useMemo<PaletteEntry[]>(() => {
+    const hiddenSet = new Set<string>(hiddenModules);
+    const all: PaletteEntry[] = [
       { id: "nav-home", group: "导航", label: "今日总览", hint: "/", icon: LayoutDashboard, action: () => navigate("/") },
-      { id: "nav-tasks", group: "导航", label: "日历待办规划", hint: "/tasks", icon: CalendarCheck2, action: () => navigate("/tasks") },
-      { id: "nav-memos", group: "导航", label: "Memos 闪念流", hint: "/memos", icon: StickyNote, action: () => navigate("/memos") },
-      { id: "nav-docs", group: "导航", label: "长文档与知识库", hint: "/memos/docs", icon: FileText, action: () => navigate("/memos/docs") },
-      { id: "nav-goals", group: "成长", label: "目标 OKR", hint: "/goals", icon: Target, action: () => navigate("/goals") },
-      { id: "nav-projects", group: "成长", label: "我的项目", hint: "/projects", icon: FolderKanban, action: () => navigate("/projects") },
-      { id: "nav-habits", group: "成长", label: "习惯打卡", hint: "/habits", icon: Flame, action: () => navigate("/habits") },
-      { id: "nav-reviews", group: "成长", label: "周期复盘力", hint: "/reviews", icon: RotateCcw, action: () => navigate("/reviews") },
-      { id: "nav-finance", group: "生活管理", label: "财务账户", hint: "/finance", icon: Wallet, action: () => navigate("/finance") },
-      { id: "nav-assets", group: "生活管理", label: "物品账户", hint: "/assets", icon: Package, action: () => navigate("/assets") },
-      { id: "nav-health", group: "生活管理", label: "健康账户", hint: "/health", icon: HeartPulse, action: () => navigate("/health") },
-      { id: "nav-focus", group: "生活管理", label: "专注与金币商店", hint: "/focus", icon: Coins, action: () => navigate("/focus") },
-      { id: "nav-archive", group: "兴趣档案", label: "兴趣档案总览", hint: "/archive", icon: Compass, action: () => navigate("/archive") },
-      { id: "nav-games", group: "兴趣档案", label: "游戏库", hint: "/archive/games", icon: Gamepad2, action: () => navigate("/archive/games") },
-      { id: "nav-movies", group: "兴趣档案", label: "影视库", hint: "/archive/movies", icon: Clapperboard, action: () => navigate("/archive/movies") },
-      { id: "nav-anime", group: "兴趣档案", label: "动漫库", hint: "/archive/anime", icon: Sparkles, action: () => navigate("/archive/anime") },
-      { id: "nav-books", group: "兴趣档案", label: "书籍库", hint: "/archive/books", icon: BookOpen, action: () => navigate("/archive/books") },
-      { id: "nav-stats", group: "兴趣档案", label: "统计与年度报告", hint: "/archive/stats", icon: ChartNoAxesColumn, action: () => navigate("/archive/stats") },
-      { id: "nav-collections", group: "兴趣档案", label: "片单", hint: "/archive/collections", icon: Layers, action: () => navigate("/archive/collections") },
-      { id: "nav-search", group: "兴趣档案", label: "搜索 / 添加作品", hint: "/archive/search", icon: Search, action: () => navigate("/archive/search") },
-      { id: "nav-import", group: "兴趣档案", label: "导入中心", hint: "/archive/import", icon: Download, action: () => navigate("/archive/import") },
+      { id: "nav-tasks", group: "导航", label: "日历待办规划", hint: "/tasks", icon: CalendarCheck2, moduleId: "tasks", action: () => navigate("/tasks") },
+      { id: "nav-memos", group: "导航", label: "Memos 闪念流", hint: "/memos", icon: StickyNote, moduleId: "memos", action: () => navigate("/memos") },
+      { id: "nav-docs", group: "导航", label: "长文档与知识库", hint: "/memos/docs", icon: FileText, moduleId: "docs", action: () => navigate("/memos/docs") },
+      { id: "nav-goals", group: "成长", label: "目标 OKR", hint: "/goals", icon: Target, moduleId: "goals", action: () => navigate("/goals") },
+      { id: "nav-projects", group: "成长", label: "我的项目", hint: "/projects", icon: FolderKanban, moduleId: "projects", action: () => navigate("/projects") },
+      { id: "nav-habits", group: "成长", label: "习惯打卡", hint: "/habits", icon: Flame, moduleId: "habits", action: () => navigate("/habits") },
+      { id: "nav-finance", group: "生活管理", label: "财务账户", hint: "/finance", icon: Wallet, moduleId: "finance", action: () => navigate("/finance") },
+      { id: "nav-assets", group: "生活管理", label: "物品账户", hint: "/assets", icon: Package, moduleId: "assets", action: () => navigate("/assets") },
+      { id: "nav-health", group: "生活管理", label: "健康账户", hint: "/health", icon: HeartPulse, moduleId: "health", action: () => navigate("/health") },
+      { id: "nav-focus", group: "生活管理", label: "专注与金币商店", hint: "/focus", icon: Coins, moduleId: "focus", action: () => navigate("/focus") },
+      { id: "nav-calendar", group: "回望与统计", label: "人生日历", hint: "/calendar", icon: CalendarRange, moduleId: "calendar", action: () => navigate("/calendar") },
+      { id: "nav-timeline", group: "回望与统计", label: "时间线", hint: "/timeline", icon: CalendarDays, moduleId: "timeline", action: () => navigate("/timeline") },
+      { id: "nav-workbench-stats", group: "回望与统计", label: "数据统计", hint: "/stats", icon: ChartNoAxesColumn, moduleId: "stats", action: () => navigate("/stats") },
+      { id: "nav-life-review", group: "回望与统计", label: "年度人生报告", hint: `/stats/${new Date().getFullYear()}`, icon: Sparkles, moduleId: "stats", action: () => navigate(`/stats/${new Date().getFullYear()}`) },
+      { id: "nav-reviews", group: "回望与统计", label: "周期复盘力", hint: "/reviews", icon: RotateCcw, moduleId: "reviews", action: () => navigate("/reviews") },
+      { id: "nav-archive", group: "兴趣档案", label: "兴趣档案总览", hint: "/archive", icon: Compass, moduleId: "archive", action: () => navigate("/archive") },
+      { id: "nav-games", group: "兴趣档案", label: "游戏库", hint: "/archive/games", icon: Gamepad2, moduleId: "archive", action: () => navigate("/archive/games") },
+      { id: "nav-movies", group: "兴趣档案", label: "影视库", hint: "/archive/movies", icon: Clapperboard, moduleId: "archive", action: () => navigate("/archive/movies") },
+      { id: "nav-anime", group: "兴趣档案", label: "动漫库", hint: "/archive/anime", icon: Sparkles, moduleId: "archive", action: () => navigate("/archive/anime") },
+      { id: "nav-books", group: "兴趣档案", label: "书籍库", hint: "/archive/books", icon: BookOpen, moduleId: "archive", action: () => navigate("/archive/books") },
+      { id: "nav-stats", group: "兴趣档案", label: "统计与年度报告", hint: "/archive/stats", icon: ChartNoAxesColumn, moduleId: "archive", action: () => navigate("/archive/stats") },
+      { id: "nav-collections", group: "兴趣档案", label: "片单", hint: "/archive/collections", icon: Layers, moduleId: "archive", action: () => navigate("/archive/collections") },
+      { id: "nav-search", group: "兴趣档案", label: "搜索 / 添加作品", hint: "/archive/search", icon: Search, moduleId: "archive", action: () => navigate("/archive/search") },
+      { id: "nav-import", group: "兴趣档案", label: "导入中心", hint: "/archive/import", icon: Download, moduleId: "archive", action: () => navigate("/archive/import") },
       { id: "nav-settings", group: "系统", label: "工作台设置", hint: "/settings", icon: Settings, action: () => navigate("/settings") },
       {
         id: "action-theme",
@@ -171,10 +161,10 @@ export function CommandPalette({
           onOpenChange(false);
         },
       },
-    ],
+    ];
+    return all.filter((entry) => !entry.moduleId || !hiddenSet.has(entry.moduleId));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [theme],
-  );
+  }, [theme, hiddenKey]);
 
   const entries = useMemo<PaletteEntry[]>(() => {
     const q = query.trim().toLowerCase();

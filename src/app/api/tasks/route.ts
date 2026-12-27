@@ -1,6 +1,7 @@
 import { getDb, schema } from "@/db";
 import type { TaskPriority, TaskStatus } from "@/db/schema";
 import { handleRouteError, ok, readJson } from "@/lib/api";
+import { invalidateTaskCountsCache } from "@/lib/perf-cache";
 import { getTaskWithSubtasks, listTasksWithSubtasks } from "@/lib/tasks";
 import { isUuid, taskCreateSchema, taskPrioritySchema, taskStatusSchema } from "@/lib/validation";
 
@@ -85,6 +86,7 @@ export async function POST(request: Request) {
     }
 
     const bundle = await getTaskWithSubtasks(created.id, db);
+    invalidateTaskCountsCache(db);
     return ok(bundle, null, 201);
   } catch (error) {
     return handleRouteError(error);

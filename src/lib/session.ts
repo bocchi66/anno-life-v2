@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
@@ -10,7 +11,10 @@ import {
 } from "./auth-token";
 import { getSessionVersion } from "./password";
 
-export async function getSession() {
+const withRequestCache = <T extends (...args: never[]) => unknown>(fn: T): T =>
+  typeof cache === "function" ? cache(fn) : fn;
+
+export const getSession = withRequestCache(async () => {
   const store = await cookies();
   const payload = await readSessionToken(store.get(SESSION_COOKIE)?.value);
   if (!payload) return null;
@@ -21,7 +25,7 @@ export async function getSession() {
     return null;
   }
   return payload;
-}
+});
 
 export async function requireSession() {
   const session = await getSession();

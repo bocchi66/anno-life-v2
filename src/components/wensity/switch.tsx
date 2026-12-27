@@ -41,6 +41,12 @@ const knobSizes: Record<SwitchSize, string> = {
   lg: "size-6",
 };
 
+const knobCheckedTranslate: Record<SwitchSize, string> = {
+  sm: "translate-x-3.5",
+  md: "translate-x-[18px]",
+  lg: "translate-x-[22px]",
+};
+
 const segmentedSizes: Record<SwitchSize, string> = {
   sm: "h-7 w-[4.5rem] text-[10px]",
   md: "h-8 w-[5.25rem] text-[11px]",
@@ -103,7 +109,8 @@ const trackOnError = cn(
 );
 
 const knobBase = cn(
-  "pointer-events-none rounded-full bg-white transform-gpu",
+  "pointer-events-none rounded-full bg-white will-change-transform",
+  "transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
   "shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_1px_rgba(0,0,0,0.04)]",
 );
 
@@ -190,10 +197,10 @@ function buildSwitchControl({ checked, disabled, error, switchSize, variant, cla
   if (variant === "segmented") {
     return {
       className: cn(
-        "relative grid shrink-0 grid-cols-2 items-center overflow-hidden rounded-full p-0.5",
+        "relative grid shrink-0 cursor-pointer grid-cols-2 items-center overflow-hidden rounded-full p-0.5 transition-colors duration-200 ease-out",
         resolveSegmentedShell(checked, error),
         focusRing,
-        disabled && "opacity-45",
+        disabled && "cursor-not-allowed opacity-45",
         segmentedSizes[switchSize],
         className,
       ),
@@ -203,7 +210,8 @@ function buildSwitchControl({ checked, disabled, error, switchSize, variant, cla
             data-slot="switch-segment-indicator"
             aria-hidden="true"
             className={cn(
-              "absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-full",
+              "absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-full will-change-transform transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
+              checked ? "translate-x-full" : "translate-x-0",
               checked && error ? cn("bg-[var(--primitive-destructive)]", "shadow-[0_1px_1px_rgba(0,0,0,0.18)]") : knobBase,
             )}
           />
@@ -230,11 +238,11 @@ function buildSwitchControl({ checked, disabled, error, switchSize, variant, cla
   if (variant === "power") {
     return {
       className: cn(
-        "relative inline-flex shrink-0 items-center justify-center rounded-full",
+        "relative inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors duration-200 ease-out",
         resolvePillTrack(checked, error, "power"),
         focusRing,
         iconSizes[switchSize],
-        disabled && "opacity-45",
+        disabled && "cursor-not-allowed opacity-45",
         switchSize === "sm" && smTouchTarget,
         className,
       ),
@@ -246,11 +254,11 @@ function buildSwitchControl({ checked, disabled, error, switchSize, variant, cla
 
   return {
     className: cn(
-      "relative inline-flex shrink-0 items-center rounded-full p-0.5",
+      "relative inline-flex shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors duration-200 ease-out",
       resolvePillTrack(checked, error),
       focusRing,
       trackSizes[switchSize],
-      disabled && "opacity-45",
+      disabled && "cursor-not-allowed opacity-45",
       switchSize === "sm" && smTouchTarget,
       className,
     ),
@@ -259,7 +267,11 @@ function buildSwitchControl({ checked, disabled, error, switchSize, variant, cla
         data-slot="switch-knob"
         data-size={switchSize}
         aria-hidden="true"
-        className={cn(knobClasses(elevatedKnob), knobSizes[switchSize])}
+        className={cn(
+          knobClasses(elevatedKnob),
+          knobSizes[switchSize],
+          checked ? knobCheckedTranslate[switchSize] : "translate-x-0",
+        )}
       />
     ),
   };

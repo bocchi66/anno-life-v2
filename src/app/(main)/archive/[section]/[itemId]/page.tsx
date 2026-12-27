@@ -23,10 +23,9 @@ import { LogTimeline } from "@/features/entry/log-timeline";
 import { ReviewSection } from "@/features/entry/review-section";
 import { ReadingTimer } from "@/features/entry/reading-timer";
 import { getItemBundle } from "@/lib/items";
-import { getEntryBundleByItem } from "@/lib/library";
 import { entryLogs } from "@/lib/activity";
 import { getDb, schema } from "@/db";
-import { desc, eq, sql } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { SECTIONS, TYPE_META, isBookType, sectionOf, type SectionKey } from "@/lib/media";
 import { formatDate, formatMinutes, toDateOnly } from "@/lib/utils";
 import type { MediaType, ProviderId } from "@/db/schema";
@@ -102,30 +101,28 @@ export default async function DetailPage({
   const sectionKey = section as SectionKey;
   if (!(sectionKey in SECTIONS)) notFound();
 
-  const bundle = await getItemBundle(itemId);
+  const db = await getDb();
+  const [bundle, [entryRow]] = await Promise.all([
+    getItemBundle(itemId),
+    db.select().from(schema.entries).where(eq(schema.entries.itemId, itemId)).limit(1),
+  ]);
   if (!bundle) notFound();
   if (sectionOf(bundle.item.type).key !== sectionKey) notFound();
 
-  const entryBundle = await getEntryBundleByItem(itemId);
-  const entry = entryBundle?.entry ?? null;
-  const db = await getDb();
-  const reviews = entry
-    ? await db
-        .select()
-        .from(schema.reviews)
-        .where(eq(schema.reviews.entryId, entry.id))
-        .orderBy(desc(schema.reviews.createdAt))
-    : [];
-  const logs = entry ? await entryLogs(entry.id, 200) : [];
+  const entry = entryRow ?? null;
+  const [reviews, logs] = entry
+    ? await Promise.all([
+        db
+          .select()
+          .from(schema.reviews)
+          .where(eq(schema.reviews.entryId, entry.id))
+          .orderBy(desc(schema.reviews.createdAt)),
+        entryLogs(entry.id, 200),
+      ])
+    : [[], []];
 
   const { item, gameDetail, videoDetail, bookDetail, people, externalIds } = bundle;
-  const [releaseRow] = await db
-    .select({ releaseDate: sql<string | null>`${schema.items.releaseDate}::text` })
-    .from(schema.items)
-    .where(eq(schema.items.id, itemId))
-    .limit(1);
-  const releaseDateForPanel =
-    toDateOnly(releaseRow?.releaseDate) || toDateOnly(item.releaseDate);
+  const releaseDateForPanel = toDateOnly(item.releaseDate);
   const meta = (item.metadata ?? {}) as Meta;
   const sectionConfig = sectionOf(item.type);
   const isVideo = item.type === "tv" || item.type === "movie" || item.type === "documentary" || item.type === "anime_series" || item.type === "anime_movie";
@@ -314,6 +311,7 @@ export default async function DetailPage({
             <img
               src={imageSrc(item.backdropUrl)}
               alt=""
+              decoding="async"
               className="h-full w-full scale-105 object-cover opacity-30 blur-[1px]"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/85 to-bg/40" />

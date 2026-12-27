@@ -1,7 +1,12 @@
+import { cache } from "react";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema, type DB } from "@/db";
 import type { Entry, EntryStatus, Item, MediaType, NewEntry, ProviderId } from "@/db/schema";
+import { invalidateArchiveCaches } from "@/lib/perf-cache";
 import type { NormalizedItem } from "@/providers/types";
+
+const withRequestCache = <T extends (...args: never[]) => unknown>(fn: T): T =>
+  typeof cache === "function" ? cache(fn) : fn;
 import { getProvider } from "@/providers";
 import { yearOfDate } from "@/providers/http";
 
@@ -24,7 +29,7 @@ export async function findItemByExternal(provider: ProviderId, externalId: strin
   return rows[0]?.itemId ?? null;
 }
 
-export async function getItemBundle(itemId: string): Promise<ItemBundle | null> {
+export const getItemBundle = withRequestCache(async (itemId: string): Promise<ItemBundle | null> => {
   const db = await getDb();
   const items = await db.select().from(schema.items).where(eq(schema.items.id, itemId)).limit(1);
   const item = items[0];
@@ -56,7 +61,7 @@ export async function getItemBundle(itemId: string): Promise<ItemBundle | null> 
     externalIds: externalRows,
     people: peopleRows.map((row) => ({ ...row.person, role: row.role, character: row.character })),
   };
-}
+});
 
 async function insertPeople(
   itemId: string,
@@ -130,7 +135,7 @@ export async function createItemFromMetadata(
       : 1
     : reportedEpisodes;
 
-  return db.transaction(async (tx) => {
+  const createdBundle = await db.transaction(async (tx) => {
     const txDb = tx as unknown as DB;
     const inserted = await tx
       .insert(schema.items)
@@ -239,6 +244,8 @@ export async function createItemFromMetadata(
 
     return { item, entry, created: true };
   });
+  invalidateArchiveCaches(db);
+  return createdBundle;
 }
 
 const REFRESH_PRIMARY_PROVIDERS = new Set<ProviderId>([
@@ -373,6 +380,7 @@ export async function refreshItemMetadata(itemId: string): Promise<ItemBundle | 
       .where(eq(schema.bookDetails.itemId, itemId));
   }
 
+  invalidateArchiveCaches(db);
   return getItemBundle(itemId);
 }
 

@@ -2,6 +2,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { fail, handleRouteError, ok, readJson } from "@/lib/api";
+import { invalidateArchiveCaches } from "@/lib/perf-cache";
 import { createSyncRun, launch, runMetadataRefreshForItems } from "@/jobs/runner";
 import { entryStatusSchema } from "@/lib/validation";
 import { statusLabel } from "@/lib/media";
@@ -57,6 +58,7 @@ export async function POST(request: Request) {
     if (action === "delete") {
       const itemIds = [...new Set(rows.map((row) => row.itemId))];
       await db.delete(schema.items).where(inArray(schema.items.id, itemIds));
+      invalidateArchiveCaches(db);
       return ok({ updated: rows.length, deleted: rows.length });
     }
 
@@ -97,6 +99,7 @@ export async function POST(request: Request) {
         meta: { from: row.status, to: target, bulk: true },
       }));
     if (logs.length) await db.insert(schema.logs).values(logs);
+    invalidateArchiveCaches(db);
 
     return ok({ updated: rows.length, status: target });
   } catch (error) {

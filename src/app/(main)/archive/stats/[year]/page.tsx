@@ -5,7 +5,7 @@ import { Cover } from "@/components/media/cover";
 import { imageSrc } from "@/lib/images";
 import { ActivityHeatmap } from "@/components/charts/heatmap";
 import { PrintButton } from "@/features/stats/print-button";
-import { activityYearTotals, yearReport } from "@/lib/stats";
+import { yearReport } from "@/lib/stats";
 import { SECTIONS, SECTION_ACCENT, isBookType, type SectionKey } from "@/lib/media";
 import { formatHours } from "@/lib/utils";
 
@@ -27,7 +27,7 @@ export default async function YearReportPage({
 }) {
   const { year: yearParam } = await params;
   const year = Number(yearParam) || new Date().getFullYear();
-  const [report, totals] = await Promise.all([yearReport(year), activityYearTotals(year)]);
+  const report = await yearReport(year);
   const { overview, months, genres, top, games, reading, heatmap, countries } = report;
 
   const sectionCounts = (
@@ -64,7 +64,7 @@ export default async function YearReportPage({
           <p className="mx-auto mt-8 max-w-xl text-balance text-lg leading-relaxed text-ink-soft">
             这一年完成了 <strong className="text-ink">{totalCompleted}</strong> 个作品，
             累计投入 <strong className="text-ink">{formatHours(overview.totalTimeMin)}</strong>，
-            留下了 <strong className="text-ink">{totals.count}</strong> 条记录。
+            留下了 <strong className="text-ink">{overview.logCount}</strong> 条记录。
             {busiestMonth?.total ? `最忙碌的月份是 ${busiestMonth.label}。` : ""}
           </p>
         </div>
@@ -97,7 +97,7 @@ export default async function YearReportPage({
           label="平均评分"
           value={overview.averageRating ? overview.averageRating.toFixed(1) : "—"}
         />
-        <Fact icon={<Sparkles className="size-3.5" />} label="记录条数" value={String(totals.count)} />
+        <Fact icon={<Sparkles className="size-3.5" />} label="记录条数" value={String(overview.logCount)} />
       </section>
 
       {top.length ? (

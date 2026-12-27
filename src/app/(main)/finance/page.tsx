@@ -23,11 +23,11 @@ export default async function FinancePage({
       ? params.month
       : todayYmd.slice(0, 7);
 
-  const [txs, summary, budgets] = await Promise.all([
+  const [txs, budgets] = await Promise.all([
     listFinanceTransactions({ month }),
-    getFinanceSummary(month),
     listFinanceBudgets(month),
   ]);
+  const summary = await getFinanceSummary(month, undefined, budgets);
 
   return (
     <FinanceWorkspace

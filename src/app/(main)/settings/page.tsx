@@ -11,9 +11,18 @@ import type { ProviderId } from "@/db/schema";
 export const metadata: Metadata = { title: "设置" };
 export const dynamic = "force-dynamic";
 
-export default async function SettingsPage() {
+type SettingsTab = "general" | "archive" | "security" | "data";
+const VALID_TABS = new Set<SettingsTab>(["general", "archive", "security", "data"]);
+
+export default async function SettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
+  const { tab } = await searchParams;
+  const initialTab: SettingsTab =
+    tab && VALID_TABS.has(tab as SettingsTab) ? (tab as SettingsTab) : "general";
   const db = await getDb();
-  const values = await publicSettings();
 
   const ids = new Set<ProviderId>();
   for (const type of MEDIA_TYPES) {
@@ -22,30 +31,22 @@ export default async function SettingsPage() {
   for (const id of ["tmdb", "steam", "igdb", "bangumi", "anilist", "openlibrary", "googlebooks"] as ProviderId[]) {
     ids.add(id);
   }
-  const providers = await Promise.all(
-    [...ids].map(async (id) => {
-      const provider = PROVIDERS[id];
-      return {
-        id,
-        label: provider?.label ?? id,
-        configured: provider ? await provider.configured().catch(() => false) : false,
-        requiresKey: provider?.requiresKey ?? false,
-        supports: provider?.supports ?? [],
-      };
-    }),
-  );
 
-  const [steam] = await db
-    .select()
-    .from(schema.linkedAccounts)
-    .where(eq(schema.linkedAccounts.provider, "steam"))
-    .limit(1);
-  const [bangumi] = await db
-    .select()
-    .from(schema.linkedAccounts)
-    .where(eq(schema.linkedAccounts.provider, "bangumi"))
-    .limit(1);
-  const [passwordRows, tokens] = await Promise.all([
+  const [values, providers, linkedAccountRows, passwordRows, tokens] = await Promise.all([
+    publicSettings(),
+    Promise.all(
+      [...ids].map(async (id) => {
+        const provider = PROVIDERS[id];
+        return {
+          id,
+          label: provider?.label ?? id,
+          configured: provider ? await provider.configured().catch(() => false) : false,
+          requiresKey: provider?.requiresKey ?? false,
+          supports: provider?.supports ?? [],
+        };
+      }),
+    ),
+    db.select().from(schema.linkedAccounts),
     db
       .select()
       .from(schema.settings)
@@ -53,6 +54,9 @@ export default async function SettingsPage() {
       .limit(1),
     listApiTokens().catch(() => []),
   ]);
+
+  const steam = linkedAccountRows.find((a) => a.provider === "steam");
+  const bangumi = linkedAccountRows.find((a) => a.provider === "bangumi");
 
   const serializedTokens = tokens.map((tok) => ({
     ...tok,
@@ -74,6 +78,7 @@ export default async function SettingsPage() {
       }
       passwordChanged={Boolean(passwordRows[0])}
       apiTokens={serializedTokens}
+      initialTab={initialTab}
     />
   );
 }

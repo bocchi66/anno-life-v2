@@ -43,6 +43,7 @@ function makeSelectChain(rows: unknown[]) {
   const chain = {
     from: vi.fn(() => chain),
     innerJoin: vi.fn(() => chain),
+    leftJoin: vi.fn(() => chain),
     where: vi.fn(() => chain),
     groupBy: vi.fn(() => chain),
     orderBy: vi.fn(() => chain),
@@ -78,10 +79,8 @@ describe("stats calculations", () => {
   it("computes gameStats totalTimeMin from full aggregation rather than top 10 slice", async () => {
     const responses = [
       [{ id: "g1", title: "Game 1", coverUrl: null, coverLocal: null, minutes: 600, status: "completed" }],
-      [{ status: "completed", value: 12 }],
+      [{ status: "completed", value: 12, completedYear: 5, timeMin: 4200 }],
       [{ name: "Steam", value: 12 }],
-      [{ value: 5 }],
-      [{ value: 4200 }],
     ];
     let idx = 0;
     mockDb.select.mockImplementation(() => makeSelectChain(responses[idx++] ?? []));
@@ -89,11 +88,12 @@ describe("stats calculations", () => {
     const stats = await gameStats(2026);
     expect(stats.top).toHaveLength(1);
     expect(stats.totalTimeMin).toBe(4200);
+    expect(stats.completedThisYear).toBe(5);
   });
 
   it("includes both book and comic types in readingStats", async () => {
     mockGetSetting.mockResolvedValueOnce(10);
-    const responses = [[{ value: 6 }], [{ value: 1500 }], [{ value: 320 }]];
+    const responses = [[{ completed: 6, pages: 1500 }], [{ value: 320 }]];
     let idx = 0;
     mockDb.select.mockImplementation(() => makeSelectChain(responses[idx++] ?? []));
 
@@ -105,7 +105,7 @@ describe("stats calculations", () => {
       pages: 1500,
       minutes: 320,
     });
-    expect(mockInArray).toHaveBeenCalledTimes(3);
+    expect(mockInArray).toHaveBeenCalledTimes(2);
     for (const call of mockInArray.mock.calls) {
       expect(call[1]).toEqual(SECTIONS.books.types);
     }
