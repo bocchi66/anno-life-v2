@@ -463,7 +463,7 @@ export function TaskNotionModal({
                             : "border-line text-muted hover:border-line-strong hover:text-ink",
                         )}
                       >
-                        {PRIORITY_META[p].short} · {PRIORITY_META[p].label}
+                        {PRIORITY_META[p].label}
                       </button>
                     ))}
                   </div>
@@ -522,41 +522,47 @@ export function TaskNotionModal({
                         </div>
                       </div>
 
-                      {projectOptions.length > 0 ? (
-                        <div className="grid grid-cols-[88px_1fr] items-center gap-3">
-                          <span className="text-xs font-medium text-muted">所属项目</span>
-                          <Select
-                            value={projectId}
-                            onChange={(nextProjectId) => {
-                              setProjectId(nextProjectId);
-                              if (!goalId && nextProjectId) {
-                                const matched = projectOptions.find((p) => p.id === nextProjectId);
-                                if (matched?.goalId) setGoalId(matched.goalId);
-                              }
-                            }}
-                            size="sm"
-                            options={[
-                              { value: "", label: "不关联项目" },
-                              ...projectOptions.map((p) => ({ value: p.id, label: p.title })),
-                            ]}
-                          />
-                        </div>
-                      ) : null}
+                      <div className="grid grid-cols-[88px_1fr] items-center gap-3">
+                        <span className="text-xs font-medium text-muted">所属项目</span>
+                        <Select
+                          value={projectId}
+                          disabled={projectOptions.length === 0}
+                          onChange={(nextProjectId) => {
+                            setProjectId(nextProjectId);
+                            if (!goalId && nextProjectId) {
+                              const matched = projectOptions.find((p) => p.id === nextProjectId);
+                              if (matched?.goalId) setGoalId(matched.goalId);
+                            }
+                          }}
+                          size="sm"
+                          options={
+                            projectOptions.length === 0
+                              ? [{ value: "", label: "暂无可选项目（可在「我的项目」新建）" }]
+                              : [
+                                  { value: "", label: "不关联项目" },
+                                  ...projectOptions.map((p) => ({ value: p.id, label: p.title })),
+                                ]
+                          }
+                        />
+                      </div>
 
-                      {goalOptions.length > 0 ? (
-                        <div className="grid grid-cols-[88px_1fr] items-center gap-3">
-                          <span className="text-xs font-medium text-muted">关联目标</span>
-                          <Select
-                            value={goalId}
-                            onChange={setGoalId}
-                            size="sm"
-                            options={[
-                              { value: "", label: "不关联目标" },
-                              ...goalOptions.map((g) => ({ value: g.id, label: g.title })),
-                            ]}
-                          />
-                        </div>
-                      ) : null}
+                      <div className="grid grid-cols-[88px_1fr] items-center gap-3">
+                        <span className="text-xs font-medium text-muted">关联目标</span>
+                        <Select
+                          value={goalId}
+                          disabled={goalOptions.length === 0}
+                          onChange={setGoalId}
+                          size="sm"
+                          options={
+                            goalOptions.length === 0
+                              ? [{ value: "", label: "暂无可选目标（可在「目标 OKR」新建）" }]
+                              : [
+                                  { value: "", label: "不关联目标" },
+                                  ...goalOptions.map((g) => ({ value: g.id, label: g.title })),
+                                ]
+                          }
+                        />
+                      </div>
                     </div>
                   ) : null}
                 </div>
