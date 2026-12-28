@@ -70,6 +70,164 @@ export function splitTextWithTags(text: string): MemoTextToken[] {
   return tokens;
 }
 
+function pushTextToken(tokens: MemoTextToken[], value: string) {
+  if (!value) return;
+  const prev = tokens[tokens.length - 1];
+  if (prev && prev.type === "text") {
+    prev.value += value;
+  } else {
+    tokens.push({ type: "text", value });
+  }
+}
+
+function splitUnmaskedSegmentExact(seg: string, tokens: MemoTextToken[]) {
+  if (!seg) return;
+  if (!seg.includes("#")) {
+    pushTextToken(tokens, seg);
+    return;
+  }
+
+  let cursor = 0;
+  INLINE_TAG_RE.lastIndex = 0;
+  for (const match of seg.matchAll(INLINE_TAG_RE)) {
+    const full = match[0];
+    const lead = match[1] ?? "";
+    const rawTag = match[2] ?? "";
+    const norm = rawTag.replace(/^\/+|\/+$/g, "");
+    const matchIndex = match.index ?? 0;
+    const tagStart = matchIndex + lead.length;
+    const tagEnd = matchIndex + full.length;
+
+    if (!norm) continue;
+
+    if (tagStart > cursor) {
+      pushTextToken(tokens, seg.slice(cursor, tagStart));
+    }
+    tokens.push({ type: "tag", value: norm });
+    if (rawTag.length > norm.length) {
+      pushTextToken(tokens, rawTag.slice(norm.length));
+    }
+    cursor = tagEnd;
+  }
+
+  if (cursor < seg.length) {
+    pushTextToken(tokens, seg.slice(cursor));
+  }
+}
+
+/**
+ * Lossless tokenizer for the live composer backdrop.
+ * Masks fenced code blocks, inline code, and URLs identically to `extractTagsFromContent`
+ * and guarantees exact 1:1 character concatenation parity with `content`.
+ */
+export function splitContentWithTagHighlights(content: string): MemoTextToken[] {
+  if (!content) return [];
+  if (!content.includes("#")) return [{ type: "text", value: content }];
+
+  const tokens: MemoTextToken[] = [];
+  let cursor = 0;
+  MASK_SPAN_RE.lastIndex = 0;
+
+  for (const match of content.matchAll(MASK_SPAN_RE)) {
+    const idx = match.index ?? 0;
+    if (idx > cursor) {
+      splitUnmaskedSegmentExact(content.slice(cursor, idx), tokens);
+    }
+    pushTextToken(tokens, match[0]);
+    cursor = idx + match[0].length;
+  }
+
+  if (cursor < content.length) {
+    splitUnmaskedSegmentExact(content.slice(cursor), tokens);
+  }
+
+  return tokens;
+}
+
+interface MdastNode {
+  type: string;
+  value?: string;
+  children?: MdastNode[];
+}
+
+const SOFT_BREAK_SKIP_TYPES = new Set(["code", "inlineCode", "html", "yaml", "toml"]);
+
+/**
+ * Remark plugin that converts single line breaks (`\n`) inside prose into MDAST `break` nodes
+ * (`<br />`) while skipping code blocks, inline code, and raw HTML.
+ */
+export function remarkSoftBreaks() {
+  return (tree: { type: string }) => {
+    function visit(node: MdastNode) {
+      if (!Array.isArray(node.children) || SOFT_BREAK_SKIP_TYPES.has(node.type)) return;
+
+      const nextChildren: MdastNode[] = [];
+      let mutated = false;
+
+      for (const child of node.children) {
+        if (child.type === "text" && typeof child.value === "string" && /[\r\n]/.test(child.value)) {
+          mutated = true;
+          const parts = child.value.replace(/\r\n/g, "\n").split("\n");
+          for (let i = 0; i < parts.length; i += 1) {
+            const part = parts[i] ?? "";
+            if (part.length > 0) {
+              nextChildren.push({ type: "text", value: part });
+            }
+            if (i < parts.length - 1) {
+              nextChildren.push({ type: "break" });
+            }
+          }
+        } else {
+          visit(child);
+          nextChildren.push(child);
+        }
+      }
+
+      if (mutated) {
+        node.children = nextChildren;
+      }
+    }
+
+    visit(tree as MdastNode);
+  };
+}
+
+const ESCAPE_MASK_RE =
+  /```[\s\S]*?```|~~~[\s\S]*?~~~|(`+)[^\n]*?\1|https?:\/\/[^\s)）>]+/gi;
+const INTRAWORD_ASTERISK_RE = /(?<=[A-Za-z0-9])(\*+)(?=[A-Za-z0-9])/g;
+
+/**
+ * Escape intraword `*` characters between ASCII letters/digits (e.g. passwords/tokens like
+ * `vRtdM5F*sfBRS*KJMrzWU%zS` or `2*3*4`) before Markdown rendering, while leaving code spans,
+ * fenced code blocks, URLs, and normal Markdown emphasis untouched.
+ */
+export function escapeIntrawordAsterisks(content: string): string {
+  if (!content || !content.includes("*")) return content;
+
+  let result = "";
+  let cursor = 0;
+  ESCAPE_MASK_RE.lastIndex = 0;
+
+  for (const match of content.matchAll(ESCAPE_MASK_RE)) {
+    const idx = match.index ?? 0;
+    if (idx > cursor) {
+      result += content
+        .slice(cursor, idx)
+        .replace(INTRAWORD_ASTERISK_RE, (stars) => stars.replace(/\*/g, "\\*"));
+    }
+    result += match[0];
+    cursor = idx + match[0].length;
+  }
+
+  if (cursor < content.length) {
+    result += content
+      .slice(cursor)
+      .replace(INTRAWORD_ASTERISK_RE, (stars) => stars.replace(/\*/g, "\\*"));
+  }
+
+  return result;
+}
+
 /**
  * Replace or remove an inline `#tag` (including nested `#oldTag/...` children) inside
  * Markdown content while preserving fenced code blocks, inline code, and URLs.

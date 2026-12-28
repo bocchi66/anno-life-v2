@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { CalendarDays, Check, Inbox, ListChecks, Repeat, Sparkles } from "lucide-react";
 import { EmptyState } from "@/components/ui/skeleton";
+import { DEFAULT_TASK_CATEGORIES, resolveTagStyle, type TaskCategoryOption } from "@/lib/task-categories";
 import { cn, todayISO } from "@/lib/utils";
 import {
   PRIORITY_META,
@@ -26,12 +27,16 @@ const BUCKETS: Array<{ key: BucketKey; label: string; icon: React.ComponentType<
 
 export function ListView({
   tasks,
+  categories = DEFAULT_TASK_CATEGORIES,
   onSelectTask,
   onToggleDone,
+  onContextMenuTask,
 }: {
   tasks: TaskItem[];
+  categories?: TaskCategoryOption[];
   onSelectTask: (task: TaskItem) => void;
   onToggleDone: (task: TaskItem) => void;
+  onContextMenuTask?: (event: React.MouseEvent, task: TaskItem) => void;
 }) {
   const today = todayISO();
   const next7 = addDaysYmd(today, 7);
@@ -120,6 +125,7 @@ export function ListView({
                 <div
                   key={task.id}
                   onClick={() => onSelectTask(task)}
+                  onContextMenu={(e) => onContextMenuTask?.(e, task)}
                   className="group flex cursor-pointer items-center gap-3.5 px-4 py-3 transition-colors hover:bg-surface-2/50"
                 >
                   <button
@@ -167,11 +173,20 @@ export function ListView({
                           子任务 {subDone}/{subTotal}
                         </span>
                       ) : null}
-                      {task.tags.map((tag) => (
-                        <span key={tag} className="text-muted/85">
-                          #{tag}
-                        </span>
-                      ))}
+                      {task.tags.map((tag) => {
+                        const style = resolveTagStyle(tag, categories);
+                        return (
+                          <span
+                            key={tag}
+                            className={cn(
+                              "inline-flex items-center rounded-md border px-1.5 py-[1px] text-[11px] font-medium",
+                              style.pillClass,
+                            )}
+                          >
+                            {tag}
+                          </span>
+                        );
+                      })}
                     </div>
                   </div>
 

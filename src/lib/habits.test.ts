@@ -9,6 +9,7 @@ import { todayISO } from "@/lib/utils";
 import {
   addDaysYmdUtc,
   computeDailyHabitStreaks,
+  computeMonthlyHabitStreaks,
   computeWeeklyHabitStreaks,
   deleteHabitCheckIn,
   getHabitOverviewStats,
@@ -51,6 +52,30 @@ describe("habit streak calculations", () => {
 
     expect(computeWeeklyHabitStreaks(counts, 3, "2026-12-26")).toEqual({
       currentStreak: 2,
+      longestStreak: 2,
+    });
+  });
+
+  it("computes monthly habit streaks across year boundaries with 1-month grace", () => {
+    // Target: 2 times per month.
+    // 2025-12: 1 + 1 = 2 (met), 2026-01: 2 (met), 2026-02: 1 (missed), 2026-04: 2 (met)
+    const counts = new Map<string, number>([
+      ["2025-12-05", 1],
+      ["2025-12-20", 1],
+      ["2026-01-12", 2],
+      ["2026-02-08", 1],
+      ["2026-04-15", 2],
+    ]);
+
+    // Evaluating in 2026-05 -> 2026-04 grace keeps currentStreak = 1, longest = 2
+    expect(computeMonthlyHabitStreaks(counts, 2, "2026-05-03")).toEqual({
+      currentStreak: 1,
+      longestStreak: 2,
+    });
+
+    // Evaluating in 2026-06 -> gap since 2026-04 resets currentStreak to 0
+    expect(computeMonthlyHabitStreaks(counts, 2, "2026-06-01")).toEqual({
+      currentStreak: 0,
       longestStreak: 2,
     });
   });
@@ -141,5 +166,40 @@ describe("habits database integration", () => {
 
     const activeList = await listHabitsWithProgress({ todayYmd: today }, db);
     expect(activeList).toHaveLength(2);
+
+    // Monthly habit tracking: monthCount, monthDone, completionRate30d, streak, undo
+    const [bookClub] = await db
+      .insert(schema.habits)
+      .values({
+        title: "每月读完 2 本书",
+        frequencyType: "monthly",
+        targetPerPeriod: 2,
+        unit: "本",
+      })
+      .returning();
+
+    const firstMonthCheckIn = await upsertHabitCheckIn(
+      bookClub.id,
+      { logDate: today, count: 1, mode: "increment" },
+      db,
+    );
+    expect(firstMonthCheckIn?.habit.monthCount).toBe(1);
+    expect(firstMonthCheckIn?.habit.monthDone).toBe(false);
+    expect(firstMonthCheckIn?.habit.completionRate30d).toBe(50);
+
+    const secondMonthCheckIn = await upsertHabitCheckIn(
+      bookClub.id,
+      { logDate: today, count: 1, mode: "increment" },
+      db,
+    );
+    expect(secondMonthCheckIn?.habit.monthCount).toBe(2);
+    expect(secondMonthCheckIn?.habit.monthDone).toBe(true);
+    expect(secondMonthCheckIn?.habit.currentStreak).toBe(1);
+    expect(secondMonthCheckIn?.habit.completionRate30d).toBe(100);
+
+    const undoneMonthly = await deleteHabitCheckIn(bookClub.id, today, db);
+    expect(undoneMonthly?.habit.monthCount).toBe(0);
+    expect(undoneMonthly?.habit.monthDone).toBe(false);
+    expect(undoneMonthly?.habit.currentStreak).toBe(0);
   });
 });

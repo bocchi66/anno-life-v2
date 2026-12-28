@@ -1,13 +1,23 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Hash, ImagePlus, Loader2, Send, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { splitContentWithTagHighlights } from "@/lib/memo-tags";
 import { cn } from "@/lib/utils";
 import { uploadImageFile, type MemoAttachment } from "./types";
 
 const CURSOR_HASH_RE = /(?:^|[\s(（【\[,，;；:：])#([^\s#]{0,32})$/;
+const MIN_EDITOR_HEIGHT = 84;
+const MAX_EDITOR_HEIGHT = 420;
 
 export function MemoComposer({
   initialContent = "",
@@ -35,9 +45,40 @@ export function MemoComposer({
   const [submitting, setSubmitting] = useState(false);
   const [showTags, setShowTags] = useState(false);
   const [activeSuggestionIdx, setActiveSuggestionIdx] = useState(0);
+  const [editorHeight, setEditorHeight] = useState(initialContent ? 108 : MIN_EDITOR_HEIGHT);
+  const [isOverflowing, setIsOverflowing] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sessionUploadedIdsRef = useRef<Set<string>>(new Set());
+
+  const highlightedTokens = useMemo(
+    () => splitContentWithTagHighlights(content),
+    [content],
+  );
+
+  const syncHeight = useCallback(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "0px";
+    const needed = el.scrollHeight;
+    const clamped = Math.min(MAX_EDITOR_HEIGHT, Math.max(MIN_EDITOR_HEIGHT, needed));
+    el.style.height = `${clamped}px`;
+    setEditorHeight(clamped);
+    setIsOverflowing(needed > MAX_EDITOR_HEIGHT);
+    if (backdropRef.current) {
+      backdropRef.current.scrollTop = el.scrollTop;
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    syncHeight();
+  }, [content, syncHeight]);
+
+  useEffect(() => {
+    window.addEventListener("resize", syncHeight);
+    return () => window.removeEventListener("resize", syncHeight);
+  }, [syncHeight]);
 
   const activeHashMatch = useMemo(() => {
     const beforeCursor = content.slice(0, Math.min(cursorPos, content.length));
@@ -157,57 +198,100 @@ export function MemoComposer({
 
   return (
     <div className="surface-card p-4">
-      <textarea
-        ref={textareaRef}
-        autoFocus={autoFocus}
-        value={content}
-        onChange={(e) => {
-          setContent(e.target.value);
-          setCursorPos(e.target.selectionStart ?? e.target.value.length);
-        }}
-        onClick={(e) => syncCursor(e.currentTarget)}
-        onKeyUp={(e) => syncCursor(e.currentTarget)}
-        onSelect={(e) => syncCursor(e.currentTarget)}
-        onPaste={handlePaste}
-        onKeyDown={(e) => {
-          if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-            e.preventDefault();
-            void submit();
-            return;
-          }
+      <div className="relative">
+        <div
+          ref={backdropRef}
+          aria-hidden="true"
+          style={{ height: `${editorHeight}px` }}
+          className={cn(
+            "pointer-events-none select-none absolute inset-0 m-0 w-full border-0 p-0 font-sans text-[15px] leading-[1.65] tracking-normal whitespace-pre-wrap break-words overflow-x-hidden text-ink",
+            isOverflowing ? "overflow-y-auto" : "overflow-y-hidden",
+          )}
+        >
+          {content.length === 0 ? (
+            <span className="text-muted/70">{placeholder}</span>
+          ) : (
+            <>
+              {highlightedTokens.map((token, idx) =>
+                token.type === "tag" ? (
+                  <span
+                    key={idx}
+                    className="rounded-[4px] bg-[color-mix(in_srgb,var(--section)_15%,transparent)] text-[var(--section)] shadow-[0_0_0_1px_color-mix(in_srgb,var(--section)_28%,transparent)]"
+                  >
+                    #{token.value}
+                  </span>
+                ) : (
+                  <React.Fragment key={idx}>{token.value}</React.Fragment>
+                ),
+              )}
+              {content.endsWith("\n") ? "\u200b" : null}
+            </>
+          )}
+        </div>
 
-          if (suggestedTags.length > 0 && (activeHashMatch || showTags)) {
-            if (e.key === "ArrowDown") {
+        <textarea
+          ref={textareaRef}
+          autoFocus={autoFocus}
+          aria-label="Memo 内容输入框"
+          value={content}
+          onChange={(e) => {
+            setContent(e.target.value);
+            setCursorPos(e.target.selectionStart ?? e.target.value.length);
+          }}
+          onScroll={(e) => {
+            if (backdropRef.current) {
+              backdropRef.current.scrollTop = e.currentTarget.scrollTop;
+            }
+          }}
+          onClick={(e) => syncCursor(e.currentTarget)}
+          onKeyUp={(e) => syncCursor(e.currentTarget)}
+          onSelect={(e) => syncCursor(e.currentTarget)}
+          onPaste={handlePaste}
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
               e.preventDefault();
-              setActiveSuggestionIdx((prev) => (prev + 1) % suggestedTags.length);
+              void submit();
               return;
             }
-            if (e.key === "ArrowUp") {
-              e.preventDefault();
-              setActiveSuggestionIdx(
-                (prev) => (prev - 1 + suggestedTags.length) % suggestedTags.length,
-              );
-              return;
-            }
-            if ((e.key === "Enter" || e.key === "Tab") && activeHashMatch) {
-              const chosen = suggestedTags[activeSuggestionIdx];
-              if (chosen) {
+
+            if (suggestedTags.length > 0 && (activeHashMatch || showTags)) {
+              if (e.key === "ArrowDown") {
                 e.preventDefault();
-                insertTag(chosen);
+                setActiveSuggestionIdx((prev) => (prev + 1) % suggestedTags.length);
+                return;
+              }
+              if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setActiveSuggestionIdx(
+                  (prev) => (prev - 1 + suggestedTags.length) % suggestedTags.length,
+                );
+                return;
+              }
+              if ((e.key === "Enter" || e.key === "Tab") && activeHashMatch) {
+                const chosen = suggestedTags[activeSuggestionIdx];
+                if (chosen) {
+                  e.preventDefault();
+                  insertTag(chosen);
+                  return;
+                }
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setShowTags(false);
                 return;
               }
             }
-            if (e.key === "Escape") {
-              e.preventDefault();
-              setShowTags(false);
-              return;
-            }
-          }
-        }}
-        placeholder={placeholder}
-        rows={initialContent ? 4 : 3}
-        className="w-full resize-y bg-transparent text-[15px] leading-relaxed text-ink outline-none placeholder:text-muted/70"
-      />
+          }}
+          style={{
+            height: `${editorHeight}px`,
+            WebkitTextFillColor: "transparent",
+          }}
+          className={cn(
+            "relative z-10 m-0 block w-full resize-none border-0 bg-transparent p-0 font-sans text-[15px] leading-[1.65] tracking-normal whitespace-pre-wrap break-words overflow-x-hidden text-transparent caret-[var(--fg)] outline-none selection:bg-[color-mix(in_srgb,var(--section)_28%,transparent)]",
+            isOverflowing ? "overflow-y-auto" : "overflow-y-hidden",
+          )}
+        />
+      </div>
 
       {attachments.length > 0 ? (
         <div className="mt-3 flex flex-wrap gap-2">

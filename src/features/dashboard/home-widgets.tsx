@@ -7,7 +7,7 @@ import { Check, Circle, Flame, Loader2, Pin, Plus, Repeat } from "lucide-react";
 import { toast } from "sonner";
 import type { TaskPriority } from "@/db/schema";
 import { Button } from "@/components/ui/button";
-import { formatHabitFrequency, type HabitItem } from "@/features/habits/types";
+import { formatHabitFrequency, habitStreakUnit, type HabitItem } from "@/features/habits/types";
 import { MemoComposer } from "@/features/memos/memo-composer";
 import type { MemoAttachment, MemoItem } from "@/features/memos/types";
 import { extractTagsFromContent, splitTextWithTags } from "@/lib/memo-tags";
@@ -422,7 +422,7 @@ export function HomeHabitsCard({
     if (busyIds[habit.id]) return;
     setBusyIds((prev) => ({ ...prev, [habit.id]: true }));
     try {
-      const isMulti = habit.frequencyType === "weekly" || habit.targetPerPeriod > 1;
+      const isMulti = habit.frequencyType !== "daily" || habit.targetPerPeriod > 1;
       if (!isMulti && habit.todayDone) {
         const res = await apiFetch<{ habit: HabitItem }>(
           `/api/habits/${habit.id}/check-in?date=${encodeURIComponent(todayYmd)}`,
@@ -475,8 +475,14 @@ export function HomeHabitsCard({
         <ul className="mt-3 divide-y divide-line">
           {habits.slice(0, 6).map((habit) => {
             const busy = Boolean(busyIds[habit.id]);
-            const isMulti = habit.frequencyType === "weekly" || habit.targetPerPeriod > 1;
-            const streakUnit = habit.frequencyType === "weekly" ? "周" : "天";
+            const isMulti = habit.frequencyType !== "daily" || habit.targetPerPeriod > 1;
+            const streakUnit = habitStreakUnit(habit.frequencyType);
+            const periodCount =
+              habit.frequencyType === "monthly"
+                ? habit.monthCount
+                : habit.frequencyType === "weekly"
+                  ? habit.weekCount
+                  : habit.todayCount;
             return (
               <li key={habit.id} className="flex items-center justify-between gap-3 py-2.5">
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -515,7 +521,7 @@ export function HomeHabitsCard({
                   {busy ? (
                     <Loader2 className="size-3 animate-spin" />
                   ) : isMulti ? (
-                    `+1 (${habit.frequencyType === "weekly" ? habit.weekCount : habit.todayCount}/${habit.targetPerPeriod})`
+                    `+1 (${periodCount}/${habit.targetPerPeriod})`
                   ) : habit.todayDone ? (
                     <>
                       <Check className="size-3 text-[var(--primitive-success)]" />

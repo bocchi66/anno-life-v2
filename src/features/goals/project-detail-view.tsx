@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -15,9 +16,18 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { ProjectStatus, TaskPriority, TaskStatus } from "@/db/schema";
+import { MarkdownContent } from "@/components/markdown-content";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
-import { Input, Textarea } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
+
+const TaskMarkdownEditor = dynamic(
+  () => import("@/features/tasks/task-markdown-editor").then((m) => m.TaskMarkdownEditor),
+  {
+    ssr: false,
+    loading: () => <div className="min-h-[120px] animate-pulse rounded-xl border border-line bg-surface-2/40" />,
+  },
+);
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
@@ -305,7 +315,7 @@ export function ProjectDetailView({
 
             <h1 className="display text-3xl leading-tight">{project.title}</h1>
             {project.description ? (
-              <p className="text-sm leading-relaxed text-muted">{project.description}</p>
+              <MarkdownContent content={project.description} className="text-sm text-ink-soft" />
             ) : null}
           </div>
 
@@ -324,7 +334,20 @@ export function ProjectDetailView({
                 { value: "archived", label: PROJECT_STATUS_META.archived.label },
               ]}
             />
-            <Button size="sm" variant="outline" onClick={() => setEditOpen(true)}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setEditTitle(project.title);
+                setEditDesc(project.description ?? "");
+                setEditAreaId(project.areaId ?? "");
+                setEditGoalId(project.goalId ?? "");
+                setEditStatus(project.status);
+                setEditStartDate(project.startDate ?? "");
+                setEditDueDate(project.dueDate ?? "");
+                setEditOpen(true);
+              }}
+            >
               <Edit3 className="size-3.5" /> 编辑
             </Button>
             <Button
@@ -494,7 +517,7 @@ export function ProjectDetailView({
       />
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
-        <DialogContent title="编辑项目信息">
+        <DialogContent title="编辑项目信息" className="max-w-2xl">
           <form onSubmit={submitProjectEdit} className="space-y-4">
             <div className="space-y-1.5">
               <Label>项目名称</Label>
@@ -567,10 +590,14 @@ export function ProjectDetailView({
             </div>
 
             <div className="space-y-1.5">
-              <Label>项目简述</Label>
-              <Textarea
+              <Label>项目说明（支持 Markdown，可选）</Label>
+              <TaskMarkdownEditor
                 value={editDesc}
-                onChange={(e) => setEditDesc(e.target.value)}
+                onChange={setEditDesc}
+                initialMode="edit"
+                rows={5}
+                minHeightClass="min-h-[120px]"
+                placeholder="写下目标产出、验收标准或参考资料（支持 Markdown）…"
               />
             </div>
 

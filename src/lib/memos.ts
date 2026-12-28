@@ -2,15 +2,22 @@ import { and, asc, count, desc, eq, gte, ilike, inArray, lt, or, sql } from "dri
 import { getDb, schema, type DB } from "@/db";
 import type { Attachment, Document, MediaType, Memo } from "@/db/schema";
 import { toDateOnly, todayISO } from "@/lib/utils";
-import { getPerfBucket, invalidateMemoCountsCache } from "./perf-cache";
-import { DOC_CATEGORIES } from "@/features/memos/types";
+import { getPerfBucket, invalidateMemoCountsCache, invalidateSettingsCache } from "./perf-cache";
+import {
+  DEFAULT_DOC_CATEGORIES,
+  MAX_DOC_CATEGORIES,
+  normalizeDocCategoryName,
+  resolveFallbackDocCategory,
+} from "./doc-categories";
+import { getDocCategories, saveDocCategories } from "./settings";
 import {
   extractTagsFromContent,
   normalizeTagName,
   replaceTagInContent,
 } from "./memo-tags";
 
-export { DOC_CATEGORIES, extractTagsFromContent };
+export const DOC_CATEGORIES = DEFAULT_DOC_CATEGORIES;
+export { DEFAULT_DOC_CATEGORIES, extractTagsFromContent };
 
 export interface MemoAttachmentInfo {
   id: string;
@@ -57,6 +64,7 @@ export interface MemoStatsResult {
   streakDays: number;
   tagCounts: Array<{ tag: string; count: number }>;
   heatmap: Array<{ date: string; count: number }>;
+  dayCounts: Record<string, number>;
 }
 
 export function mergeMemoTags(content: string, explicitTags?: string[]): string[] {
@@ -441,6 +449,7 @@ export async function getMemoStats(dbOverride?: DB): Promise<MemoStatsResult> {
     streakDays,
     tagCounts,
     heatmap,
+    dayCounts: Object.fromEntries(dayMap),
   };
 }
 
@@ -475,4 +484,108 @@ export async function getDocumentById(id: string, dbOverride?: DB): Promise<Docu
     .where(eq(schema.documents.id, id))
     .limit(1);
   return doc ?? null;
+}
+
+export async function addDocCategory(
+  nameRaw: string,
+  dbOverride?: DB,
+): Promise<{ categories: string[]; added: string }> {
+  const name = normalizeDocCategoryName(nameRaw);
+  if (!name) {
+    throw new Error("分类名称不能为空");
+  }
+  const current = await getDocCategories(dbOverride);
+  if (current.includes(name)) {
+    return { categories: current, added: name };
+  }
+  if (current.length >= MAX_DOC_CATEGORIES) {
+    throw new Error(`最多支持 ${MAX_DOC_CATEGORIES} 个文档分类`);
+  }
+  const categories = await saveDocCategories([...current, name], dbOverride);
+  return { categories, added: name };
+}
+
+export async function renameDocCategory(
+  oldNameRaw: string,
+  newNameRaw: string,
+  dbOverride?: DB,
+): Promise<{ categories: string[]; updatedDocs: number; oldName: string; newName: string }> {
+  const oldName = normalizeDocCategoryName(oldNameRaw);
+  const newName = normalizeDocCategoryName(newNameRaw);
+  if (!oldName || !newName) {
+    throw new Error("分类名称不能为空");
+  }
+  const current = await getDocCategories(dbOverride);
+  if (oldName === newName) {
+    return { categories: current, updatedDocs: 0, oldName, newName };
+  }
+
+  const db = dbOverride ?? (await getDb());
+  const result = await db.transaction(async (tx) => {
+    const updatedRows = await tx
+      .update(schema.documents)
+      .set({ category: newName, updatedAt: new Date() })
+      .where(eq(schema.documents.category, oldName))
+      .returning({ id: schema.documents.id });
+
+    const replaced = current.map((item) => (item === oldName ? newName : item));
+    if (!current.includes(oldName) && !replaced.includes(newName)) {
+      replaced.push(newName);
+    }
+
+    const deduped: string[] = [];
+    const seen = new Set<string>();
+    for (const item of replaced) {
+      if (!seen.has(item)) {
+        seen.add(item);
+        deduped.push(item);
+      }
+    }
+
+    const categories = await saveDocCategories(deduped, tx as unknown as DB);
+    return {
+      categories,
+      updatedDocs: updatedRows.length,
+      oldName,
+      newName,
+    };
+  });
+  invalidateSettingsCache(db);
+  return result;
+}
+
+export async function deleteDocCategory(
+  nameRaw: string,
+  preferredFallback?: string,
+  dbOverride?: DB,
+): Promise<{ categories: string[]; movedDocs: number; deleted: string; fallback: string }> {
+  const target = normalizeDocCategoryName(nameRaw);
+  if (!target) {
+    throw new Error("分类名称不能为空");
+  }
+  const current = await getDocCategories(dbOverride);
+  const remaining = current.filter((item) => item !== target);
+  if (remaining.length === 0) {
+    throw new Error("至少保留一个文档分类");
+  }
+
+  const fallback = resolveFallbackDocCategory(remaining, preferredFallback);
+  const db = dbOverride ?? (await getDb());
+  const result = await db.transaction(async (tx) => {
+    const movedRows = await tx
+      .update(schema.documents)
+      .set({ category: fallback, updatedAt: new Date() })
+      .where(eq(schema.documents.category, target))
+      .returning({ id: schema.documents.id });
+
+    const categories = await saveDocCategories(remaining, tx as unknown as DB);
+    return {
+      categories,
+      movedDocs: movedRows.length,
+      deleted: target,
+      fallback,
+    };
+  });
+  invalidateSettingsCache(db);
+  return result;
 }

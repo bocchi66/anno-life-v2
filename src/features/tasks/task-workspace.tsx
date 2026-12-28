@@ -7,15 +7,16 @@ import { CalendarDays, Kanban, LayoutGrid, ListChecks, Plus, Search } from "luci
 import { toast } from "sonner";
 import type { TaskPriority, TaskStatus } from "@/db/schema";
 import { apiFetch, jsonBody } from "@/lib/client-api";
+import { DEFAULT_TASK_CATEGORIES, type TaskCategoryOption } from "@/lib/task-categories";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { todayISO } from "@/lib/utils";
 import { CalendarView } from "./calendar-view";
-import type { TaskSavePatch } from "./task-detail-sheet";
+import { TaskContextMenu, type TaskContextMenuState } from "./task-context-menu";
+import type { TaskCreatePayload, TaskSavePatch } from "./task-notion-modal";
 
 const BoardView = dynamic(() => import("./board-view").then((m) => m.BoardView), {
   ssr: false,
@@ -32,8 +33,8 @@ const QuadrantView = dynamic(() => import("./quadrant-view").then((m) => m.Quadr
   loading: () => <div className="surface-card h-72 animate-pulse" />,
 });
 
-const TaskDetailSheet = dynamic(
-  () => import("./task-detail-sheet").then((m) => m.TaskDetailSheet),
+const TaskNotionModal = dynamic(
+  () => import("./task-notion-modal").then((m) => m.TaskNotionModal),
   { ssr: false },
 );
 import {
@@ -53,12 +54,14 @@ export function TaskWorkspace({
   initialTasks,
   initialView,
   initialHasMoreHistory = false,
+  initialCategories = DEFAULT_TASK_CATEGORIES,
   projectOptions = [],
   goalOptions = [],
 }: {
   initialTasks: TaskItem[];
   initialView: TaskViewMode;
   initialHasMoreHistory?: boolean;
+  initialCategories?: TaskCategoryOption[];
   projectOptions?: Array<{ id: string; title: string; goalId: string | null }>;
   goalOptions?: Array<{ id: string; title: string }>;
 }) {
@@ -67,11 +70,13 @@ export function TaskWorkspace({
   const searchParams = useSearchParams();
 
   const [tasks, setTasks] = useState<TaskItem[]>(initialTasks);
+  const [categories, setCategories] = useState<TaskCategoryOption[]>(initialCategories);
   const [hasMoreHistory, setHasMoreHistory] = useState(initialHasMoreHistory);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [view, setView] = useState<TaskViewMode>(initialView);
   const [query, setQuery] = useState("");
   const [priorityFilter, setPriorityFilter] = useState<string>("");
+  const [categoryFilter, setCategoryFilter] = useState<string>("");
   const [projectFilter, setProjectFilter] = useState<string>("");
   const [quickTitle, setQuickTitle] = useState("");
   const [quickStartDate, setQuickStartDate] = useState(todayISO());
@@ -79,15 +84,39 @@ export function TaskWorkspace({
   const [quickPriority, setQuickPriority] = useState<TaskPriority>("p2");
   const [creating, setCreating] = useState(false);
 
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const editingTask = useMemo(() => tasks.find((t) => t.id === editingId) ?? null, [tasks, editingId]);
+  const [hasOpenedModal, setHasOpenedModal] = useState(false);
+  const [contextMenu, setContextMenu] = useState<TaskContextMenuState | null>(null);
+  const [pendingDeleteTask, setPendingDeleteTask] = useState<TaskItem | null>(null);
+  const [deletingTask, setDeletingTask] = useState(false);
+  const [notionModal, setNotionModal] = useState<{
+    open: boolean;
+    mode: "create" | "edit";
+    taskId?: string;
+    startDate?: string;
+    dueDate?: string;
+    hour?: number;
+  }>({ open: false, mode: "create" });
 
-  const [modalOpen, setModalOpen] = useState(false);
-  const [modalTitle, setModalTitle] = useState("");
-  const [modalStartDate, setModalStartDate] = useState(todayISO());
-  const [modalDueDate, setModalDueDate] = useState(todayISO());
-  const [modalHour, setModalHour] = useState<number | undefined>(undefined);
-  const [modalPriority, setModalPriority] = useState<TaskPriority>("p2");
+  const editingTask = useMemo(
+    () => (notionModal.mode === "edit" && notionModal.taskId ? tasks.find((t) => t.id === notionModal.taskId) ?? null : null),
+    [notionModal.mode, notionModal.taskId, tasks],
+  );
+
+  async function handleUpdateCategories(next: TaskCategoryOption[]) {
+    const prev = categories;
+    setCategories(next);
+    try {
+      const saved = await apiFetch<TaskCategoryOption[]>("/api/tasks/categories", {
+        method: "PUT",
+        ...jsonBody({ categories: next }),
+      });
+      setCategories(saved);
+    } catch (error) {
+      setCategories(prev);
+      toast.error(error instanceof Error ? error.message : "保存待办类型失败");
+      throw error;
+    }
+  }
 
   async function loadAllHistory() {
     if (loadingHistory || !hasMoreHistory) return;
@@ -103,10 +132,22 @@ export function TaskWorkspace({
     }
   }
 
+  const categoryFilterOptions = useMemo(() => {
+    const names = new Set<string>(categories.map((c) => c.name));
+    for (const task of tasks) {
+      for (const tag of task.tags) names.add(tag);
+    }
+    return [
+      { value: "", label: "全部类型" },
+      ...[...names].map((name) => ({ value: name, label: name })),
+    ];
+  }, [categories, tasks]);
+
   const visibleTasks = useMemo(() => {
     const q = query.trim().toLowerCase();
     return tasks.filter((task) => {
       if (priorityFilter && task.priority !== priorityFilter) return false;
+      if (categoryFilter && !task.tags.includes(categoryFilter)) return false;
       if (projectFilter && task.projectId !== projectFilter) return false;
       if (!q) return true;
       return (
@@ -115,7 +156,7 @@ export function TaskWorkspace({
         task.tags.some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [priorityFilter, projectFilter, query, tasks]);
+  }, [categoryFilter, priorityFilter, projectFilter, query, tasks]);
 
   const openCount = useMemo(
     () => tasks.filter((t) => t.status === "todo" || t.status === "in_progress").length,
@@ -131,16 +172,7 @@ export function TaskWorkspace({
     router.replace(`${pathname}?${params.toString()}`, { scroll: false });
   }
 
-  async function createTask(payload: {
-    title: string;
-    startDate?: string | null;
-    dueDate?: string | null;
-    priority?: TaskPriority;
-    status?: TaskStatus;
-    isAllDay?: boolean;
-    startAt?: string | null;
-    endAt?: string | null;
-  }) {
+  async function createTask(payload: TaskCreatePayload) {
     const created = await apiFetch<TaskItem>("/api/tasks", {
       method: "POST",
       ...jsonBody(payload),
@@ -329,39 +361,45 @@ export function TaskWorkspace({
     }
   }
 
-  function openDateCreateModal(dueDate: string, hour?: number) {
-    setModalTitle("");
-    setModalStartDate(dueDate);
-    setModalDueDate(dueDate);
-    setModalHour(hour);
-    setModalPriority("p2");
-    setModalOpen(true);
+  function openDateCreateModal(dueDate?: string, hour?: number) {
+    const baseDate = dueDate || todayISO();
+    setHasOpenedModal(true);
+    setNotionModal({
+      open: true,
+      mode: "create",
+      startDate: baseDate,
+      dueDate: baseDate,
+      hour,
+    });
   }
 
-  async function submitDateModal(event: React.FormEvent) {
+  function openEditModal(task: TaskItem) {
+    setHasOpenedModal(true);
+    setNotionModal({
+      open: true,
+      mode: "edit",
+      taskId: task.id,
+    });
+  }
+
+  function handleTaskContextMenu(event: React.MouseEvent, task: TaskItem) {
     event.preventDefault();
-    if (!modalTitle.trim()) return;
-    setCreating(true);
+    event.stopPropagation();
+    setContextMenu({ x: event.clientX, y: event.clientY, task });
+  }
+
+  async function confirmContextDelete() {
+    if (!pendingDeleteTask || deletingTask) return;
+    const target = pendingDeleteTask;
+    setDeletingTask(true);
     try {
-      const isTimed = modalHour !== undefined;
-      const start = modalStartDate || modalDueDate || null;
-      const due = modalDueDate || start;
-      const startHm = isTimed ? `${String(modalHour).padStart(2, "0")}:00` : "";
-      const endHm = isTimed ? `${String(Math.min(23, modalHour + 1)).padStart(2, "0")}:00` : "";
-      await createTask({
-        title: modalTitle.trim(),
-        startDate: start,
-        dueDate: due,
-        priority: modalPriority,
-        isAllDay: !isTimed,
-        startAt: isTimed && start ? combineDateAndTimeIso(start, startHm) : null,
-        endAt: isTimed && due ? combineDateAndTimeIso(due, endHm) : null,
-      });
-      setModalOpen(false);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "创建失败");
+      await handleDelete(target.id);
+      if (notionModal.mode === "edit" && notionModal.taskId === target.id) {
+        setNotionModal((prev) => ({ ...prev, open: false }));
+      }
+      setPendingDeleteTask(null);
     } finally {
-      setCreating(false);
+      setDeletingTask(false);
     }
   }
 
@@ -372,26 +410,32 @@ export function TaskWorkspace({
           <p className="eyebrow">TASKS · CALENDAR</p>
           <h1 className="display mt-1.5 text-3xl leading-[1.1] sm:text-[2.5rem]">日历待办规划</h1>
           <p className="mt-2 text-sm text-muted">
-            {openCount} 项进行中 · 点击日期新建，支持拖拽跨天改期、四象限与状态流转。
+            {openCount} 项进行中 · 点击日期或新建待办打开详情页，支持多选类型、Markdown 正文与拖拽跨天改期。
           </p>
         </div>
 
-        <Tabs variant="segmented" size="md" value={view} onValueChange={switchView}>
-          <TabsList>
-            <TabsTrigger value="calendar">
-              <CalendarDays /> 日历
-            </TabsTrigger>
-            <TabsTrigger value="list">
-              <ListChecks /> 清单
-            </TabsTrigger>
-            <TabsTrigger value="quadrant">
-              <LayoutGrid /> 四象限
-            </TabsTrigger>
-            <TabsTrigger value="board">
-              <Kanban /> 看板
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Tabs variant="segmented" size="md" value={view} onValueChange={switchView}>
+            <TabsList>
+              <TabsTrigger value="calendar">
+                <CalendarDays /> 日历
+              </TabsTrigger>
+              <TabsTrigger value="list">
+                <ListChecks /> 清单
+              </TabsTrigger>
+              <TabsTrigger value="quadrant">
+                <LayoutGrid /> 四象限
+              </TabsTrigger>
+              <TabsTrigger value="board">
+                <Kanban /> 看板
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+
+          <Button type="button" size="sm" variant="accent" onClick={() => openDateCreateModal()}>
+            <Plus className="size-3.5" /> 新建待办
+          </Button>
+        </div>
       </header>
 
       <div className="surface-card flex flex-col gap-3 p-3.5 lg:flex-row lg:items-center lg:justify-between">
@@ -452,8 +496,8 @@ export function TaskWorkspace({
           </Button>
         </form>
 
-        <div className="flex items-center gap-2 border-t border-line pt-2.5 lg:border-l lg:border-t-0 lg:pl-3 lg:pt-0">
-          <div className="relative min-w-[150px] flex-1 lg:w-[170px]">
+        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2.5 lg:border-l lg:border-t-0 lg:pl-3 lg:pt-0">
+          <div className="relative min-w-[140px] flex-1 lg:w-[160px]">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 z-10 size-3.5 -translate-y-1/2 text-muted" />
             <Input
               value={query}
@@ -463,10 +507,18 @@ export function TaskWorkspace({
             />
           </div>
           <Select
+            value={categoryFilter}
+            onChange={setCategoryFilter}
+            size="sm"
+            className="w-[116px]"
+            aria-label="按待办类型筛选"
+            options={categoryFilterOptions}
+          />
+          <Select
             value={priorityFilter}
             onChange={setPriorityFilter}
             size="sm"
-            className="w-[116px]"
+            className="w-[112px]"
             aria-label="按优先级筛选"
             options={[
               { value: "", label: "全部优先级" },
@@ -481,7 +533,7 @@ export function TaskWorkspace({
               value={projectFilter}
               onChange={setProjectFilter}
               size="sm"
-              className="w-[136px]"
+              className="w-[128px]"
               aria-label="按项目筛选"
               options={[
                 { value: "", label: "全部项目" },
@@ -495,8 +547,10 @@ export function TaskWorkspace({
       {view === "calendar" ? (
         <CalendarView
           tasks={visibleTasks}
-          onSelectTask={(t) => setEditingId(t.id)}
+          categories={categories}
+          onSelectTask={openEditModal}
           onToggleDone={(t) => void handleToggleDone(t)}
+          onContextMenuTask={handleTaskContextMenu}
           onQuickCreateForDate={openDateCreateModal}
           onReschedule={(id, date, hour, origin) => void handleReschedule(id, date, hour, origin)}
           onUpdateDateRange={(id, start, due) => void handleUpdateDateRange(id, start, due)}
@@ -506,16 +560,19 @@ export function TaskWorkspace({
       {view === "list" ? (
         <ListView
           tasks={visibleTasks}
-          onSelectTask={(t) => setEditingId(t.id)}
+          categories={categories}
+          onSelectTask={openEditModal}
           onToggleDone={(t) => void handleToggleDone(t)}
+          onContextMenuTask={handleTaskContextMenu}
         />
       ) : null}
 
       {view === "quadrant" ? (
         <QuadrantView
           tasks={visibleTasks}
-          onSelectTask={(t) => setEditingId(t.id)}
+          onSelectTask={openEditModal}
           onToggleDone={(t) => void handleToggleDone(t)}
+          onContextMenuTask={handleTaskContextMenu}
           onChangePriority={(id, priority) => void handlePatch(id, { priority })}
           onInlineCreate={async (title, priority) => {
             const today = todayISO();
@@ -527,8 +584,10 @@ export function TaskWorkspace({
       {view === "board" ? (
         <BoardView
           tasks={visibleTasks}
-          onSelectTask={(t) => setEditingId(t.id)}
+          categories={categories}
+          onSelectTask={openEditModal}
           onToggleDone={(t) => void handleToggleDone(t)}
+          onContextMenuTask={handleTaskContextMenu}
           onChangeStatus={(id, status) => void handlePatch(id, { status })}
           onInlineCreate={async (title, status) => {
             const today = todayISO();
@@ -551,15 +610,20 @@ export function TaskWorkspace({
         </div>
       ) : null}
 
-      {editingTask ? (
-        <TaskDetailSheet
+      {hasOpenedModal ? (
+        <TaskNotionModal
+          open={notionModal.open}
+          onOpenChange={(open) => setNotionModal((prev) => ({ ...prev, open }))}
+          mode={notionModal.mode}
           task={editingTask}
-          open={Boolean(editingTask)}
-          onOpenChange={(open) => {
-            if (!open) setEditingId(null);
-          }}
+          initialStartDate={notionModal.startDate}
+          initialDueDate={notionModal.dueDate}
+          initialHour={notionModal.hour}
+          categories={categories}
+          onUpdateCategories={handleUpdateCategories}
           projectOptions={projectOptions}
           goalOptions={goalOptions}
+          onCreate={createTask}
           onSave={handlePatch}
           onDelete={handleDelete}
           onAddSubtask={handleAddSubtask}
@@ -568,81 +632,24 @@ export function TaskWorkspace({
         />
       ) : null}
 
-      <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent
-          title={
-            modalHour !== undefined
-              ? `新建时段任务（${modalStartDate || modalDueDate} ${String(modalHour).padStart(2, "0")}:00）`
-              : modalStartDate && modalDueDate && modalStartDate !== modalDueDate
-                ? `新建任务（${modalStartDate} → ${modalDueDate}）`
-                : `新建任务（${modalStartDate || modalDueDate}）`
-          }
-        >
-          <form onSubmit={submitDateModal} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label>任务标题</Label>
-              <Input
-                autoFocus
-                value={modalTitle}
-                onChange={(e) => setModalTitle(e.target.value)}
-                placeholder="准备做什么？"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>开始日期</Label>
-                <Input
-                  type="date"
-                  value={modalStartDate}
-                  onChange={(e) => {
-                    const nextStart = e.target.value;
-                    setModalStartDate(nextStart);
-                    if (nextStart && (!modalDueDate || nextStart > modalDueDate)) {
-                      setModalDueDate(nextStart);
-                    }
-                  }}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>截止日期</Label>
-                <Input
-                  type="date"
-                  value={modalDueDate}
-                  onChange={(e) => {
-                    const nextDue = e.target.value;
-                    setModalDueDate(nextDue);
-                    if (nextDue && modalStartDate && nextDue < modalStartDate) {
-                      setModalStartDate(nextDue);
-                    }
-                  }}
-                />
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label>优先级</Label>
-              <Select
-                value={modalPriority}
-                onChange={(v) => setModalPriority(v as TaskPriority)}
-                size="sm"
-                options={[
-                  { value: "p1", label: "P1 · 重要且紧急" },
-                  { value: "p2", label: "P2 · 重要不紧急" },
-                  { value: "p3", label: "P3 · 紧急不重要" },
-                  { value: "p4", label: "P4 · 不紧急不重要" },
-                ]}
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button type="button" size="sm" variant="outline" onClick={() => setModalOpen(false)}>
-                取消
-              </Button>
-              <Button type="submit" size="sm" variant="accent" loading={creating} disabled={!modalTitle.trim()}>
-                创建任务
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <TaskContextMenu
+        state={contextMenu}
+        onClose={() => setContextMenu(null)}
+        onEdit={openEditModal}
+        onToggleDone={(t) => void handleToggleDone(t)}
+        onRequestDelete={(t) => setPendingDeleteTask(t)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteTask)}
+        onOpenChange={(open) => {
+          if (!open && !deletingTask) setPendingDeleteTask(null);
+        }}
+        title={pendingDeleteTask ? `确认删除「${pendingDeleteTask.title}」？` : "确认删除该待办？"}
+        description="删除后无法恢复，其子任务也会一并清除。"
+        loading={deletingTask}
+        onConfirm={() => void confirmContextDelete()}
+      />
     </div>
   );
 }

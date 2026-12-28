@@ -3,6 +3,8 @@ import { getDb, schema, type DB } from "@/db";
 import type { FocusArea, Habit, HabitLog } from "@/db/schema";
 import { clamp, toDateOnly, todayISO } from "@/lib/utils";
 
+export type HabitFrequencyType = "daily" | "weekly" | "monthly";
+
 export interface HabitDayCell {
   date: string;
   count: number;
@@ -17,6 +19,8 @@ export interface HabitWithProgress extends Habit {
   todayDone: boolean;
   weekCount: number;
   weekDone: boolean;
+  monthCount: number;
+  monthDone: boolean;
   currentStreak: number;
   longestStreak: number;
   completionRate30d: number;
@@ -141,6 +145,60 @@ export function computeWeeklyHabitStreaks(
   return { currentStreak, longestStreak };
 }
 
+function addMonthsYmUtc(ym: string, deltaMonths: number): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(ym);
+  if (!m) return ym;
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1 + deltaMonths, 1));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+export function computeMonthlyHabitStreaks(
+  dateCounts: Map<string, number>,
+  targetPerPeriod: number,
+  todayYmd = todayISO(),
+): { currentStreak: number; longestStreak: number } {
+  const target = Math.max(1, targetPerPeriod);
+  const monthTotals = new Map<string, number>();
+
+  for (const [date, count] of dateCounts.entries()) {
+    if (count <= 0) continue;
+    const ym = toDateOnly(date).slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(ym)) continue;
+    monthTotals.set(ym, (monthTotals.get(ym) ?? 0) + count);
+  }
+
+  const metMonths = [...monthTotals.entries()]
+    .filter(([, total]) => total >= target)
+    .map(([ym]) => ym)
+    .sort();
+
+  if (metMonths.length === 0) return { currentStreak: 0, longestStreak: 0 };
+
+  let longestStreak = 1;
+  let run = 1;
+  for (let i = 1; i < metMonths.length; i += 1) {
+    if (addMonthsYmUtc(metMonths[i - 1]!, 1) === metMonths[i]) {
+      run += 1;
+      if (run > longestStreak) longestStreak = run;
+    } else {
+      run = 1;
+    }
+  }
+
+  const metSet = new Set(metMonths);
+  const thisMonth = toDateOnly(todayYmd).slice(0, 7);
+  const lastMonth = addMonthsYmUtc(thisMonth, -1);
+  let cursor = metSet.has(thisMonth) ? thisMonth : metSet.has(lastMonth) ? lastMonth : null;
+  let currentStreak = 0;
+
+  while (cursor && metSet.has(cursor)) {
+    currentStreak += 1;
+    cursor = addMonthsYmUtc(cursor, -1);
+  }
+
+  return { currentStreak, longestStreak };
+}
+
 async function hydrateHabits(
   habitRows: Habit[],
   todayYmd: string,
@@ -191,6 +249,7 @@ async function hydrateHabits(
 
   const weekStart = startOfWeekMondayUtc(todayYmd);
   const weekEnd = addDaysYmdUtc(weekStart, 6);
+  const currentMonth = toDateOnly(todayYmd).slice(0, 7);
   const date30Start = addDaysYmdUtc(todayYmd, -29);
   const date28Start = addDaysYmdUtc(todayYmd, -27);
 
@@ -201,6 +260,7 @@ async function hydrateHabits(
     const dateCounts = new Map<string, number>();
 
     let weekCount = 0;
+    let monthCount = 0;
     let totalCheckIns = 0;
     let sum28 = 0;
 
@@ -216,6 +276,9 @@ async function hydrateHabits(
       if (ymd >= weekStart && ymd <= weekEnd) {
         weekCount += log.count;
       }
+      if (ymd.slice(0, 7) === currentMonth) {
+        monthCount += log.count;
+      }
       if (ymd >= date28Start && ymd <= todayYmd) {
         sum28 += log.count;
       }
@@ -225,14 +288,23 @@ async function hydrateHabits(
     const todayCount = todayLog?.count ?? 0;
     const todayNote = todayLog?.note ?? null;
     const todayDone =
-      habit.frequencyType === "weekly" ? todayCount > 0 : todayCount >= target;
+      habit.frequencyType === "daily" ? todayCount >= target : todayCount > 0;
+    const monthDone =
+      habit.frequencyType === "monthly" ? monthCount >= target : todayDone;
     const weekDone =
-      habit.frequencyType === "weekly" ? weekCount >= target : todayDone;
+      habit.frequencyType === "weekly"
+        ? weekCount >= target
+        : habit.frequencyType === "monthly"
+          ? monthDone
+          : todayDone;
 
     let streaks: { currentStreak: number; longestStreak: number };
     let completionRate30d: number;
 
-    if (habit.frequencyType === "weekly") {
+    if (habit.frequencyType === "monthly") {
+      streaks = computeMonthlyHabitStreaks(dateCounts, target, todayYmd);
+      completionRate30d = Math.round(clamp(monthCount / target, 0, 1) * 100);
+    } else if (habit.frequencyType === "weekly") {
       streaks = computeWeeklyHabitStreaks(dateCounts, target, todayYmd);
       completionRate30d = Math.round(clamp(sum28 / (4 * target), 0, 1) * 100);
     } else {
@@ -253,7 +325,7 @@ async function hydrateHabits(
     const recentLogs: HabitDayCell[] = recentDates.map((date) => {
       const log = logByDate.get(date);
       const count = log?.count ?? 0;
-      const done = habit.frequencyType === "weekly" ? count > 0 : count >= target;
+      const done = habit.frequencyType === "daily" ? count >= target : count > 0;
       return {
         date,
         count,
@@ -270,6 +342,8 @@ async function hydrateHabits(
       todayDone,
       weekCount,
       weekDone,
+      monthCount,
+      monthDone,
       currentStreak: streaks.currentStreak,
       longestStreak: streaks.longestStreak,
       completionRate30d,

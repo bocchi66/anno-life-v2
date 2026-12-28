@@ -278,6 +278,9 @@ export async function computeReviewMetricsSnapshot(
 
   const habitTargetTotal = activeHabits.reduce((sum, h) => {
     const target = Math.max(1, h.targetPerPeriod || 1);
+    if (h.frequencyType === "monthly") {
+      return sum + Math.max(1, Math.round((periodDays / 30) * target));
+    }
     if (h.frequencyType === "weekly") {
       return sum + Math.max(1, Math.round((periodDays / 7) * target));
     }

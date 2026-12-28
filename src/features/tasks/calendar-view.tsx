@@ -3,6 +3,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Plus, Repeat } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DEFAULT_TASK_CATEGORIES, resolveTagStyle, type TaskCategoryOption } from "@/lib/task-categories";
 import { cn, todayISO, toDateOnly } from "@/lib/utils";
 import {
   PRIORITY_META,
@@ -46,15 +47,19 @@ function getTaskHour(task: TaskItem): number | null {
 
 export function CalendarView({
   tasks,
+  categories = DEFAULT_TASK_CATEGORIES,
   onSelectTask,
   onToggleDone,
+  onContextMenuTask,
   onQuickCreateForDate,
   onReschedule,
   onUpdateDateRange,
 }: {
   tasks: TaskItem[];
+  categories?: TaskCategoryOption[];
   onSelectTask: (task: TaskItem) => void;
   onToggleDone: (task: TaskItem) => void;
+  onContextMenuTask?: (event: React.MouseEvent, task: TaskItem) => void;
   onQuickCreateForDate: (dueDate: string, hour?: number) => void;
   onReschedule: (
     taskId: string,
@@ -536,10 +541,12 @@ export function CalendarView({
                           key={`${item.task.id}-${weekKey}`}
                           item={item}
                           weekDays={weekDays}
+                          categories={categories}
                           isResizingThis={resizeState?.taskId === item.task.id}
                           disableNativeDrag={Boolean(resizeState)}
                           onSelect={handleSafeSelect}
                           onToggleDone={onToggleDone}
+                          onContextMenu={onContextMenuTask}
                           onStartResize={startEdgeResize}
                           onDragStart={startTaskDrag}
                         />
@@ -648,10 +655,12 @@ export function CalendarView({
                       key={`top-${item.task.id}`}
                       item={item}
                       weekDays={visibleDays}
+                      categories={categories}
                       isResizingThis={resizeState?.taskId === item.task.id}
                       disableNativeDrag={Boolean(resizeState)}
                       onSelect={handleSafeSelect}
                       onToggleDone={onToggleDone}
+                      onContextMenu={onContextMenuTask}
                       onStartResize={startEdgeResize}
                       onDragStart={startTaskDrag}
                     />
@@ -710,6 +719,7 @@ export function CalendarView({
                                 e.stopPropagation();
                                 handleSafeSelect(task);
                               }}
+                              onContextMenu={(e) => onContextMenuTask?.(e, task)}
                               className={cn(
                                 "rounded-lg border px-2.5 py-1.5 text-[13px] shadow-sm",
                                 task.status === "done"
@@ -718,9 +728,25 @@ export function CalendarView({
                               )}
                             >
                               <p className="truncate font-medium">{task.title}</p>
-                              {timeStr ? (
-                                <p className="font-mono text-xs opacity-80">{timeStr}</p>
-                              ) : null}
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                                {timeStr ? (
+                                  <span className="font-mono text-xs opacity-80">{timeStr}</span>
+                                ) : null}
+                                {task.tags.slice(0, 2).map((tag) => {
+                                  const tagStyle = resolveTagStyle(tag, categories);
+                                  return (
+                                    <span
+                                      key={tag}
+                                      className={cn(
+                                        "inline-flex items-center rounded border px-1.5 py-[1px] text-[10px] font-medium leading-none",
+                                        tagStyle.pillClass,
+                                      )}
+                                    >
+                                      {tag}
+                                    </span>
+                                  );
+                                })}
+                              </div>
                             </div>
                           );
                         })}
@@ -740,19 +766,23 @@ export function CalendarView({
 const CalendarTaskBar = memo(function CalendarTaskBar({
   item,
   weekDays,
+  categories,
   isResizingThis,
   disableNativeDrag,
   onSelect,
   onToggleDone,
+  onContextMenu,
   onStartResize,
   onDragStart,
 }: {
   item: PlacedWeekTask;
   weekDays: string[];
+  categories: TaskCategoryOption[];
   isResizingThis: boolean;
   disableNativeDrag: boolean;
   onSelect: (task: TaskItem) => void;
   onToggleDone: (task: TaskItem) => void;
+  onContextMenu?: (event: React.MouseEvent, task: TaskItem) => void;
   onStartResize: (event: React.PointerEvent, task: TaskItem, edge: "start" | "end") => void;
   onDragStart: (
     event: React.DragEvent<HTMLElement>,
@@ -774,6 +804,7 @@ const CalendarTaskBar = memo(function CalendarTaskBar({
         e.stopPropagation();
         onSelect(task);
       }}
+      onContextMenu={(e) => onContextMenu?.(e, task)}
       title={`${task.title}${item.spanStart !== item.spanEnd ? `（${item.spanStart} → ${item.spanEnd}）` : ""}`}
       style={{
         gridColumn: `${colStart + 1} / span ${colSpan}`,
@@ -824,6 +855,22 @@ const CalendarTaskBar = memo(function CalendarTaskBar({
         ) : null}
         {startsInWeek ? task.title : `↳ ${task.title}`}
       </span>
+
+      {endsInWeek && task.tags.length > 0 ? (
+        <span className="hidden shrink-0 items-center gap-1 sm:inline-flex">
+          <span
+            className={cn(
+              "inline-flex max-w-[64px] items-center truncate rounded border px-1.5 py-[2px] text-[10px] font-medium leading-none",
+              resolveTagStyle(task.tags[0]!, categories).pillClass,
+            )}
+          >
+            {task.tags[0]}
+          </span>
+          {task.tags.length > 1 ? (
+            <span className="font-mono text-[10px] opacity-70">+{task.tags.length - 1}</span>
+          ) : null}
+        </span>
+      ) : null}
 
       {task.recurrenceRule && endsInWeek ? (
         <Repeat className="size-3 shrink-0 opacity-70" />

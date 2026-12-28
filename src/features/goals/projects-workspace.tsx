@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -13,9 +14,18 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { ProjectStatus } from "@/db/schema";
+import { MarkdownContent } from "@/components/markdown-content";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Input, Textarea } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
+
+const TaskMarkdownEditor = dynamic(
+  () => import("@/features/tasks/task-markdown-editor").then((m) => m.TaskMarkdownEditor),
+  {
+    ssr: false,
+    loading: () => <div className="min-h-[120px] animate-pulse rounded-xl border border-line bg-surface-2/40" />,
+  },
+);
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
@@ -229,9 +239,12 @@ export function ProjectsWorkspace({
                     {project.title}
                   </h2>
                   {project.description ? (
-                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted">
-                      {project.description}
-                    </p>
+                    <MarkdownContent
+                      content={project.description}
+                      compact
+                      disableLinks
+                      className="mt-1"
+                    />
                   ) : null}
 
                   <div className="mt-3 flex flex-wrap gap-1.5 text-[11px] text-muted">
@@ -351,7 +364,7 @@ export function ProjectsWorkspace({
       )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent title="新建项目">
+        <DialogContent title="新建项目" className="max-w-2xl">
           <form onSubmit={handleCreate} className="space-y-4">
             <div className="space-y-1.5">
               <Label>项目名称</Label>
@@ -453,11 +466,14 @@ export function ProjectsWorkspace({
             </div>
 
             <div className="space-y-1.5">
-              <Label>项目简述（可选）</Label>
-              <Textarea
+              <Label>项目说明（支持 Markdown，可选）</Label>
+              <TaskMarkdownEditor
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="目标产出、验收标准或备注…"
+                onChange={setDescription}
+                initialMode="edit"
+                rows={5}
+                minHeightClass="min-h-[120px]"
+                placeholder="写下目标产出、验收标准或参考资料（支持 Markdown）…"
               />
             </div>
 

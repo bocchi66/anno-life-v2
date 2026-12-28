@@ -1,13 +1,8 @@
 import type { Document, MediaType } from "@/db/schema";
+import { DEFAULT_DOC_CATEGORIES } from "@/lib/doc-categories";
 import type { MemoAttachmentInfo, MemoHydrated, MemoStatsResult } from "@/lib/memos";
 
-export const DOC_CATEGORIES = [
-  "底层逻辑",
-  "自我认知",
-  "里程碑",
-  "心愿梦想",
-  "知识笔记",
-] as const;
+export const DOC_CATEGORIES = DEFAULT_DOC_CATEGORIES;
 
 export type MemoAttachment = MemoAttachmentInfo;
 

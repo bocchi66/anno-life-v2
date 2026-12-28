@@ -75,12 +75,17 @@ async function createDb(): Promise<DB> {
     return db as unknown as DB;
   }
 
-  const dataDir = path.resolve(
-    process.cwd(),
-    process.env.PGLITE_DATA_DIR || ".data/pglite",
-  );
-  fs.mkdirSync(dataDir, { recursive: true });
-  const client = new PGlite(dataDir, { extensions: { pg_trgm } });
+  const rawDataDir =
+    process.env.PGLITE_DATA_DIR?.trim() ||
+    (process.env.VITEST ? "memory://" : ".data/pglite");
+  let client: PGlite;
+  if (rawDataDir === "memory://") {
+    client = new PGlite({ extensions: { pg_trgm } });
+  } else {
+    const dataDir = path.resolve(process.cwd(), rawDataDir);
+    fs.mkdirSync(dataDir, { recursive: true });
+    client = new PGlite(dataDir, { extensions: { pg_trgm } });
+  }
   globalForDb.__anonPglite = client;
   const db = drizzlePglite(client, { schema });
   if (fs.existsSync(MIGRATIONS_DIR)) {

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Check, Plus, Repeat } from "lucide-react";
 import type { TaskStatus } from "@/db/schema";
+import { DEFAULT_TASK_CATEGORIES, resolveTagStyle, type TaskCategoryOption } from "@/lib/task-categories";
 import { cn, todayISO } from "@/lib/utils";
 import {
   PRIORITY_META,
@@ -17,14 +18,18 @@ const COLUMNS: TaskStatus[] = ["todo", "in_progress", "done"];
 
 export function BoardView({
   tasks,
+  categories = DEFAULT_TASK_CATEGORIES,
   onSelectTask,
   onToggleDone,
+  onContextMenuTask,
   onChangeStatus,
   onInlineCreate,
 }: {
   tasks: TaskItem[];
+  categories?: TaskCategoryOption[];
   onSelectTask: (task: TaskItem) => void;
   onToggleDone: (task: TaskItem) => void;
+  onContextMenuTask?: (event: React.MouseEvent, task: TaskItem) => void;
   onChangeStatus: (taskId: string, status: TaskStatus) => void;
   onInlineCreate: (title: string, status: TaskStatus) => Promise<void>;
 }) {
@@ -86,6 +91,7 @@ export function BoardView({
                     draggable
                     onDragStart={(e) => e.dataTransfer.setData("text/task-id", task.id)}
                     onClick={() => onSelectTask(task)}
+                    onContextMenu={(e) => onContextMenuTask?.(e, task)}
                     className="cursor-pointer space-y-2 rounded-xl border border-line bg-surface-2/40 p-3 transition-colors hover:border-line-strong"
                   >
                     <div className="flex items-start gap-2.5">
@@ -111,10 +117,21 @@ export function BoardView({
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pl-7 text-xs text-muted">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {dateLabel ? (
                           <span className={cn("font-mono", overdue && "text-[var(--apple-red)]")}>{dateLabel}</span>
                         ) : null}
+                        {task.tags.map((tag) => (
+                          <span
+                            key={tag}
+                            className={cn(
+                              "inline-flex items-center rounded border px-1.5 py-[1px] text-[10px] font-medium",
+                              resolveTagStyle(tag, categories).pillClass,
+                            )}
+                          >
+                            {tag}
+                          </span>
+                        ))}
                         {rec ? (
                           <span className="inline-flex items-center gap-1">
                             <Repeat className="size-3" /> {rec}

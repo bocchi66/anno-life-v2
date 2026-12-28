@@ -6,6 +6,7 @@ import { NextRequest } from "next/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
 import type { DB } from "@/db";
+import { getDb } from "@/db";
 import { POST as loginPost } from "@/app/api/auth/login/route";
 import { GET as uploadGet } from "@/app/api/uploads/[id]/route";
 import { POST as uploadPost } from "@/app/api/uploads/route";
@@ -24,6 +25,10 @@ import {
 import { middleware } from "@/middleware";
 
 describe("P0-1: login IP resolution & brute-force protection", () => {
+  beforeAll(async () => {
+    await getDb();
+  });
+
   beforeEach(() => {
     resetAllLoginRateLimits();
   });

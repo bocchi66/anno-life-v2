@@ -1,8 +1,17 @@
 import { cache } from "react";
 import { eq } from "drizzle-orm";
-import { getDb, schema } from "@/db";
+import { getDb, schema, type DB } from "@/db";
 import { decryptSecret, encryptSecret, maskSecret } from "./crypto";
+import {
+  normalizeDocCategoryList,
+  parseDocCategories,
+} from "./doc-categories";
 import { getPerfBucket, invalidateSettingsCache } from "./perf-cache";
+import {
+  normalizeTaskCategoryList,
+  parseTaskCategories,
+  type TaskCategoryOption,
+} from "./task-categories";
 import {
   parseHiddenModules,
   resolveDefaultHomePath,
@@ -29,6 +38,8 @@ export const SETTING_DEFAULTS: Record<string, string | number | boolean> = {
   "workbench.defaultHome": "/",
   "workbench.sidebarArchiveOpen": false,
   "workbench.hiddenModules": "",
+  "tasks.categories": "",
+  "docs.categories": "",
   "reading.goal": 0,
   "sync.steamDaily": true,
   "sync.metadataWeekly": true,
@@ -199,3 +210,47 @@ export const getWorkbenchPreferences = withRequestCache(async (): Promise<Workbe
     hiddenModules: parseHiddenModules(values["workbench.hiddenModules"]),
   };
 });
+
+export async function getTaskCategories(): Promise<TaskCategoryOption[]> {
+  const raw = await getSetting("tasks.categories", "");
+  return parseTaskCategories(raw);
+}
+
+export async function saveTaskCategories(list: TaskCategoryOption[]): Promise<TaskCategoryOption[]> {
+  const normalized = normalizeTaskCategoryList(list);
+  await setSettings({ "tasks.categories": JSON.stringify(normalized) });
+  return normalized;
+}
+
+export async function getDocCategories(dbOverride?: DB): Promise<string[]> {
+  if (!dbOverride) {
+    const raw = await getSetting("docs.categories", "");
+    return parseDocCategories(raw);
+  }
+  const [row] = await dbOverride
+    .select()
+    .from(schema.settings)
+    .where(eq(schema.settings.key, "docs.categories"))
+    .limit(1);
+  const decoded = row ? decode("docs.categories", row.value) : "";
+  return parseDocCategories(decoded);
+}
+
+export async function saveDocCategories(list: string[], dbOverride?: DB): Promise<string[]> {
+  const normalized = normalizeDocCategoryList(list);
+  const serialized = JSON.stringify(normalized);
+  if (!dbOverride) {
+    await setSettings({ "docs.categories": serialized });
+    return normalized;
+  }
+  const now = new Date();
+  await dbOverride
+    .insert(schema.settings)
+    .values({ key: "docs.categories", value: encode("docs.categories", serialized), updatedAt: now })
+    .onConflictDoUpdate({
+      target: schema.settings.key,
+      set: { value: encode("docs.categories", serialized), updatedAt: now },
+    });
+  invalidateSettingsCache(dbOverride);
+  return normalized;
+}

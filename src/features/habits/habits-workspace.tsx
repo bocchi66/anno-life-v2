@@ -28,6 +28,8 @@ import { cn } from "@/lib/utils";
 import {
   HABIT_COLOR_PRESETS,
   formatHabitFrequency,
+  habitStreakUnit,
+  type HabitFrequencyType,
   type HabitItem,
   type HabitOverviewStatsData,
 } from "./types";
@@ -66,7 +68,7 @@ export function HabitsWorkspace({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [areaId, setAreaId] = useState("");
-  const [frequencyType, setFrequencyType] = useState<"daily" | "weekly">("daily");
+  const [frequencyType, setFrequencyType] = useState<HabitFrequencyType>("daily");
   const [targetPerPeriod, setTargetPerPeriod] = useState("1");
   const [unit, setUnit] = useState("");
   const [color, setColor] = useState("#34C759");
@@ -409,7 +411,7 @@ export function HabitsWorkspace({
           description={
             showArchived
               ? "已归档的习惯会集中展示在这里。"
-              : "点击右上角「新建习惯」，建立每日微习惯或每周固定频次目标。"
+              : "点击右上角「新建习惯」，建立每日微习惯、每周或每月固定频次目标。"
           }
           action={
             !showArchived ? (
@@ -423,10 +425,20 @@ export function HabitsWorkspace({
         <div className="space-y-3.5">
           {visibleHabits.map((habit) => {
             const isBusy = Boolean(busyIds[habit.id]);
-            const isMulti = habit.frequencyType === "weekly" || habit.targetPerPeriod > 1;
+            const isMulti = habit.frequencyType !== "daily" || habit.targetPerPeriod > 1;
             const periodValue =
-              habit.frequencyType === "weekly" ? habit.weekCount : habit.todayCount;
-            const streakUnit = habit.frequencyType === "weekly" ? "周" : "天";
+              habit.frequencyType === "monthly"
+                ? habit.monthCount
+                : habit.frequencyType === "weekly"
+                  ? habit.weekCount
+                  : habit.todayCount;
+            const periodLabel =
+              habit.frequencyType === "monthly"
+                ? "本月进度"
+                : habit.frequencyType === "weekly"
+                  ? "本周进度"
+                  : "今日进度";
+            const streakUnit = habitStreakUnit(habit.frequencyType);
             const last7 = habit.recentLogs.slice(-7);
             const showMiniHeat = Boolean(expandedHeatmapIds[habit.id]);
 
@@ -455,7 +467,7 @@ export function HabitsWorkspace({
                         连续 {habit.currentStreak} {streakUnit}
                       </span>
                       <span className="font-mono text-xs text-muted">
-                        30天 {habit.completionRate30d}%
+                        {habit.frequencyType === "monthly" ? "本月" : "30天"} {habit.completionRate30d}%
                       </span>
                     </div>
 
@@ -467,8 +479,8 @@ export function HabitsWorkspace({
                       <div className="max-w-md space-y-1">
                         <div className="flex items-center justify-between font-mono text-[11px] text-muted">
                           <span>
-                            {habit.frequencyType === "weekly" ? "本周进度" : "今日进度"}：
-                            {periodValue} / {habit.targetPerPeriod} {habit.unit || "次"}
+                            {periodLabel}：{periodValue} / {habit.targetPerPeriod}{" "}
+                            {habit.unit || "次"}
                           </span>
                           <span>最长连续 {habit.longestStreak} {streakUnit}</span>
                         </div>
@@ -657,11 +669,12 @@ export function HabitsWorkspace({
                 <Label>频次周期</Label>
                 <Select
                   value={frequencyType}
-                  onChange={(v) => setFrequencyType(v as "daily" | "weekly")}
+                  onChange={(v) => setFrequencyType(v as HabitFrequencyType)}
                   size="sm"
                   options={[
                     { value: "daily", label: "每日习惯" },
                     { value: "weekly", label: "每周习惯" },
+                    { value: "monthly", label: "每月习惯" },
                   ]}
                 />
               </div>

@@ -5,11 +5,14 @@ import { useRouter } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
+  Check,
   Columns2,
   Download,
   Eye,
   FileText,
+  FolderCog,
   ImagePlus,
+  Pencil,
   PenLine,
   Pin,
   PinOff,
@@ -17,29 +20,47 @@ import {
   Search,
   StickyNote,
   Trash2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch, jsonBody } from "@/lib/client-api";
+import {
+  DEFAULT_DOC_CATEGORIES,
+  FALLBACK_DOC_CATEGORY,
+  normalizeDocCategoryName,
+  resolveFallbackDocCategory,
+} from "@/lib/doc-categories";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/ui/dialog";
+import {
+  ConfirmDialog,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn, formatRelative } from "@/lib/utils";
-import { DOC_CATEGORIES, serializeDocument, uploadImageFile, type DocumentItem } from "./types";
+import { serializeDocument, uploadImageFile, type DocumentItem } from "./types";
 
 type EditorMode = "edit" | "split" | "preview";
 
 export function DocsWorkspace({
   initialDocs,
   initialDocId,
+  initialCategories = [...DEFAULT_DOC_CATEGORIES],
 }: {
   initialDocs: DocumentItem[];
   initialDocId?: string;
+  initialCategories?: string[];
 }) {
   const router = useRouter();
   const [docs, setDocs] = useState<DocumentItem[]>(initialDocs);
+  const [categories, setCategories] = useState<string[]>(initialCategories);
   const [activeId, setActiveId] = useState<string | null>(
     () => (initialDocId && initialDocs.some((d) => d.id === initialDocId) ? initialDocId : initialDocs[0]?.id ?? null),
   );
@@ -47,10 +68,19 @@ export function DocsWorkspace({
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<EditorMode>("split");
 
+  const [manageCatOpen, setManageCatOpen] = useState(false);
+  const [newCatName, setNewCatName] = useState("");
+  const [catBusy, setCatBusy] = useState(false);
+  const [renamingCat, setRenamingCat] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [confirmDeleteCat, setConfirmDeleteCat] = useState<string | null>(null);
+
   const activeDoc = useMemo(() => docs.find((d) => d.id === activeId) ?? null, [docs, activeId]);
 
   const [title, setTitle] = useState(activeDoc?.title ?? "");
-  const [category, setCategory] = useState(activeDoc?.category ?? "知识笔记");
+  const [category, setCategory] = useState(
+    activeDoc?.category ?? initialCategories[0] ?? FALLBACK_DOC_CATEGORY,
+  );
   const [content, setContent] = useState(activeDoc?.content ?? "");
   const [tagsText, setTagsText] = useState(activeDoc?.tags.join(", ") ?? "");
   const [saveState, setSaveState] = useState<"idle" | "dirty" | "saving" | "saved">("idle");
@@ -129,12 +159,26 @@ export function DocsWorkspace({
   }, [activeDoc]);
 
   const allCategories = useMemo(() => {
-    const set = new Set<string>(DOC_CATEGORIES);
+    const set = new Set<string>(categories);
     for (const doc of docs) {
       if (doc.category) set.add(doc.category);
     }
     return [...set];
+  }, [categories, docs]);
+
+  const categoryCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const doc of docs) {
+      map.set(doc.category, (map.get(doc.category) ?? 0) + 1);
+    }
+    return map;
   }, [docs]);
+
+  const deleteFallbackPreview = useMemo(() => {
+    if (!confirmDeleteCat) return FALLBACK_DOC_CATEGORY;
+    const remaining = allCategories.filter((c) => c !== confirmDeleteCat);
+    return resolveFallbackDocCategory(remaining);
+  }, [allCategories, confirmDeleteCat]);
 
   const filteredDocs = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -235,11 +279,16 @@ export function DocsWorkspace({
     flushPendingDraft();
     setCreating(true);
     try {
+      const defaultCategory =
+        categoryFilter ||
+        (allCategories.includes(FALLBACK_DOC_CATEGORY)
+          ? FALLBACK_DOC_CATEGORY
+          : allCategories[0] ?? FALLBACK_DOC_CATEGORY);
       const createdRaw = await apiFetch<Parameters<typeof serializeDocument>[0]>("/api/documents", {
         method: "POST",
         ...jsonBody({
           title: "新建长文档",
-          category: categoryFilter || "知识笔记",
+          category: defaultCategory,
           content: "# 新建长文档\n\n开始撰写…",
         }),
       });
@@ -310,6 +359,119 @@ export function DocsWorkspace({
     }
   }
 
+  async function handleAddCategory(event: React.FormEvent) {
+    event.preventDefault();
+    const trimmed = normalizeDocCategoryName(newCatName);
+    if (!trimmed) return;
+    if (allCategories.includes(trimmed)) {
+      toast.info(`分类「${trimmed}」已存在`);
+      setNewCatName("");
+      return;
+    }
+    setCatBusy(true);
+    try {
+      const res = await apiFetch<{ categories: string[]; added: string }>(
+        "/api/documents/categories",
+        {
+          method: "POST",
+          ...jsonBody({ name: trimmed }),
+        },
+      );
+      setCategories(res.categories);
+      setNewCatName("");
+      toast.success(`已添加分类「${res.added}」`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "添加分类失败");
+    } finally {
+      setCatBusy(false);
+    }
+  }
+
+  async function handleRenameCategory(oldName: string) {
+    const nextName = normalizeDocCategoryName(renameDraft);
+    if (!nextName) {
+      toast.error("分类名称不能为空");
+      return;
+    }
+    if (nextName === oldName) {
+      setRenamingCat(null);
+      setRenameDraft("");
+      return;
+    }
+    setCatBusy(true);
+    try {
+      const res = await apiFetch<{
+        categories: string[];
+        updatedDocs: number;
+        oldName: string;
+        newName: string;
+      }>("/api/documents/categories", {
+        method: "PATCH",
+        ...jsonBody({ oldName, newName: nextName }),
+      });
+      setCategories(res.categories);
+      setDocs((prev) =>
+        prev.map((d) => (d.category === res.oldName ? { ...d, category: res.newName } : d)),
+      );
+      setCategoryFilter((prev) => (prev === res.oldName ? res.newName : prev));
+      if (category === res.oldName) {
+        setCategory(res.newName);
+        draftRef.current.category = res.newName;
+      }
+      setRenamingCat(null);
+      setRenameDraft("");
+      toast.success(
+        res.updatedDocs > 0
+          ? `已重命名为「${res.newName}」，同步更新 ${res.updatedDocs} 篇文档`
+          : `已重命名为「${res.newName}」`,
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "重命名分类失败");
+    } finally {
+      setCatBusy(false);
+    }
+  }
+
+  async function executeDeleteCategory(targetName: string) {
+    setCatBusy(true);
+    try {
+      const remaining = allCategories.filter((c) => c !== targetName);
+      const preferredFallback = resolveFallbackDocCategory(remaining);
+      const res = await apiFetch<{
+        categories: string[];
+        movedDocs: number;
+        deleted: string;
+        fallback: string;
+      }>("/api/documents/categories", {
+        method: "DELETE",
+        ...jsonBody({ name: targetName, fallback: preferredFallback }),
+      });
+      setCategories(res.categories);
+      setDocs((prev) =>
+        prev.map((d) => (d.category === res.deleted ? { ...d, category: res.fallback } : d)),
+      );
+      setCategoryFilter((prev) => (prev === res.deleted ? "" : prev));
+      if (category === res.deleted) {
+        setCategory(res.fallback);
+        draftRef.current.category = res.fallback;
+      }
+      if (renamingCat === res.deleted) {
+        setRenamingCat(null);
+        setRenameDraft("");
+      }
+      setConfirmDeleteCat(null);
+      toast.success(
+        res.movedDocs > 0
+          ? `已删除「${res.deleted}」，${res.movedDocs} 篇文档已归入「${res.fallback}」`
+          : `已删除分类「${res.deleted}」`,
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "删除分类失败");
+    } finally {
+      setCatBusy(false);
+    }
+  }
+
   return (
     <div data-section="memos" className="fade-up space-y-6">
       <header className="flex flex-col gap-4 border-b border-line pb-6 lg:flex-row lg:items-end lg:justify-between">
@@ -357,21 +519,33 @@ export function DocsWorkspace({
         >
           全部（{docs.length}）
         </button>
-        {allCategories.map((cat) => (
-          <button
-            key={cat}
-            type="button"
-            onClick={() => setCategoryFilter(categoryFilter === cat ? "" : cat)}
-            className={cn(
-              "rounded-full border px-3 py-1 text-xs transition-colors",
-              categoryFilter === cat
-                ? "border-[color-mix(in_srgb,var(--section)_45%,transparent)] bg-[color-mix(in_srgb,var(--section)_12%,transparent)] text-[var(--section)]"
-                : "border-line text-muted hover:text-ink",
-            )}
-          >
-            {cat}
-          </button>
-        ))}
+        {allCategories.map((cat) => {
+          const count = categoryCounts.get(cat) ?? 0;
+          return (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setCategoryFilter(categoryFilter === cat ? "" : cat)}
+              className={cn(
+                "rounded-full border px-3 py-1 text-xs transition-colors",
+                categoryFilter === cat
+                  ? "border-[color-mix(in_srgb,var(--section)_45%,transparent)] bg-[color-mix(in_srgb,var(--section)_12%,transparent)] text-[var(--section)]"
+                  : "border-line text-muted hover:text-ink",
+              )}
+            >
+              {cat}
+              {count > 0 ? `（${count}）` : ""}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setManageCatOpen(true)}
+          className="inline-flex items-center gap-1 rounded-full border border-dashed border-line-strong px-2.5 py-1 text-xs text-muted transition-colors hover:border-line-strong hover:bg-surface-2 hover:text-ink"
+        >
+          <FolderCog className="size-3.5" />
+          管理分类
+        </button>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[270px_1fr]">
@@ -611,6 +785,156 @@ export function DocsWorkspace({
         loading={deleting}
         title={`删除文档「${activeDoc?.title ?? ""}」？`}
         description="删除后无法恢复。"
+      />
+
+      <Dialog
+        open={manageCatOpen}
+        onOpenChange={(open) => {
+          setManageCatOpen(open);
+          if (!open) {
+            setRenamingCat(null);
+            setRenameDraft("");
+          }
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>管理长文档分类</DialogTitle>
+            <DialogDescription>
+              新增、重命名或删除文档分类。重命名会同步更新该分类下的所有文档；删除有文档的分类时会自动将文档归入兜底分类。
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleAddCategory} className="mt-3 flex items-center gap-2">
+            <Input
+              value={newCatName}
+              onChange={(e) => setNewCatName(e.target.value)}
+              maxLength={24}
+              placeholder="输入新分类名称（最多 24 字）…"
+              className="h-9 flex-1"
+            />
+            <Button
+              type="submit"
+              size="sm"
+              variant="accent"
+              loading={catBusy}
+              disabled={!newCatName.trim()}
+            >
+              <Plus className="size-3.5" /> 添加
+            </Button>
+          </form>
+
+          <div className="mt-3 max-h-72 divide-y divide-line overflow-y-auto rounded-xl border border-line">
+            {allCategories.map((cat) => {
+              const count = categoryCounts.get(cat) ?? 0;
+              const isRenaming = renamingCat === cat;
+              const canDelete = allCategories.length > 1;
+              return (
+                <div key={cat} className="flex items-center justify-between gap-2 px-3 py-2">
+                  {isRenaming ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleRenameCategory(cat);
+                      }}
+                      className="flex flex-1 items-center gap-1.5"
+                    >
+                      <Input
+                        autoFocus
+                        value={renameDraft}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        maxLength={24}
+                        className="h-8 flex-1 text-xs"
+                      />
+                      <Button
+                        type="submit"
+                        size="icon-sm"
+                        variant="accent"
+                        loading={catBusy}
+                        aria-label="确认重命名"
+                      >
+                        <Check className="size-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setRenamingCat(null);
+                          setRenameDraft("");
+                        }}
+                        aria-label="取消重命名"
+                      >
+                        <X className="size-3.5" />
+                      </Button>
+                    </form>
+                  ) : (
+                    <>
+                      <div className="min-w-0 flex-1">
+                        <span className="truncate text-sm font-medium text-ink">{cat}</span>
+                        <span className="ml-2 font-mono text-xs text-muted">{count} 篇</span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          type="button"
+                          size="icon-sm"
+                          variant="ghost"
+                          disabled={catBusy}
+                          onClick={() => {
+                            setRenamingCat(cat);
+                            setRenameDraft(cat);
+                          }}
+                          aria-label={`重命名分类 ${cat}`}
+                        >
+                          <Pencil className="size-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon-sm"
+                          variant="ghost"
+                          disabled={catBusy || !canDelete}
+                          title={!canDelete ? "至少保留一个分类" : `删除分类 ${cat}`}
+                          className="text-[var(--apple-red)]"
+                          onClick={() => {
+                            if (count > 0) {
+                              setConfirmDeleteCat(cat);
+                            } else {
+                              void executeDeleteCategory(cat);
+                            }
+                          }}
+                          aria-label={`删除分类 ${cat}`}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <DialogFooter className="mt-3">
+            <Button type="button" variant="outline" onClick={() => setManageCatOpen(false)}>
+              完成
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteCat)}
+        onOpenChange={(open) => {
+          if (!open && !catBusy) setConfirmDeleteCat(null);
+        }}
+        onConfirm={() => confirmDeleteCat && void executeDeleteCategory(confirmDeleteCat)}
+        loading={catBusy}
+        title={`删除分类「${confirmDeleteCat ?? ""}」？`}
+        description={
+          confirmDeleteCat
+            ? `该分类下共有 ${categoryCounts.get(confirmDeleteCat) ?? 0} 篇文档，删除后将自动归入「${deleteFallbackPreview}」，不会丢失文档内容。`
+            : ""
+        }
       />
     </div>
   );

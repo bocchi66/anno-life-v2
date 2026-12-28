@@ -535,7 +535,7 @@ export const projectUpdateSchema = z
     path: ["dueDate"],
   });
 
-export const habitFrequencySchema = z.enum(["daily", "weekly"]);
+export const habitFrequencySchema = z.enum(["daily", "weekly", "monthly"]);
 
 export const habitCreateSchema = z.object({
   areaId: z.string().uuid().nullable().optional(),

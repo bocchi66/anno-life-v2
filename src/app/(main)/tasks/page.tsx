@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { listGoalsWithDetails, listProjectsWithStats } from "@/lib/goals";
+import { getTaskCategories } from "@/lib/settings";
 import { addDaysYmdUtc, listTasksForWorkspaceWindow } from "@/lib/tasks";
 import { todayISO } from "@/lib/utils";
 import { TaskWorkspace } from "@/features/tasks/task-workspace";
@@ -24,10 +25,11 @@ export default async function TasksPage({
   const windowFrom = addDaysYmdUtc(today, -45);
   const windowTo = addDaysYmdUtc(today, 45);
 
-  const [taskBundle, projects, goals] = await Promise.all([
+  const [taskBundle, projects, goals, categories] = await Promise.all([
     listTasksForWorkspaceWindow(windowFrom, windowTo),
     listProjectsWithStats(),
     listGoalsWithDetails(),
+    getTaskCategories(),
   ]);
   const serialized = taskBundle.rows.map(serializeTask);
   const projectOptions = projects
@@ -42,6 +44,7 @@ export default async function TasksPage({
       initialTasks={serialized}
       initialView={initialView}
       initialHasMoreHistory={taskBundle.hasMoreHistory}
+      initialCategories={categories}
       projectOptions={projectOptions}
       goalOptions={goalOptions}
     />

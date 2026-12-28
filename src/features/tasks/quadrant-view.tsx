@@ -18,12 +18,14 @@ export function QuadrantView({
   tasks,
   onSelectTask,
   onToggleDone,
+  onContextMenuTask,
   onChangePriority,
   onInlineCreate,
 }: {
   tasks: TaskItem[];
   onSelectTask: (task: TaskItem) => void;
   onToggleDone: (task: TaskItem) => void;
+  onContextMenuTask?: (event: React.MouseEvent, task: TaskItem) => void;
   onChangePriority: (taskId: string, priority: TaskPriority) => void;
   onInlineCreate: (title: string, priority: TaskPriority) => Promise<void>;
 }) {
@@ -91,6 +93,7 @@ export function QuadrantView({
                     draggable
                     onDragStart={(e) => e.dataTransfer.setData("text/task-id", task.id)}
                     onClick={() => onSelectTask(task)}
+                    onContextMenu={(e) => onContextMenuTask?.(e, task)}
                     className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-line bg-surface-2/40 px-3 py-2 transition-colors hover:border-line-strong"
                   >
                     <button

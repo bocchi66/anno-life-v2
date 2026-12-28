@@ -1,5 +1,7 @@
 import { serializeFocusArea, type FocusAreaItem } from "@/features/goals/types";
-import type { HabitOverviewStats, HabitWithProgress } from "@/lib/habits";
+import type { HabitFrequencyType, HabitOverviewStats, HabitWithProgress } from "@/lib/habits";
+
+export type { HabitFrequencyType };
 
 export interface HabitDayCellItem {
   date: string;
@@ -14,7 +16,7 @@ export interface HabitItem {
   area: FocusAreaItem | null;
   title: string;
   description: string | null;
-  frequencyType: "daily" | "weekly";
+  frequencyType: HabitFrequencyType;
   targetPerPeriod: number;
   targetDays: number[];
   unit: string | null;
@@ -29,6 +31,8 @@ export interface HabitItem {
   todayDone: boolean;
   weekCount: number;
   weekDone: boolean;
+  monthCount: number;
+  monthDone: boolean;
   currentStreak: number;
   longestStreak: number;
   completionRate30d: number;
@@ -38,6 +42,11 @@ export interface HabitItem {
 
 export type HabitOverviewStatsData = HabitOverviewStats;
 
+function normalizeFrequencyType(raw: string): HabitFrequencyType {
+  if (raw === "weekly" || raw === "monthly") return raw;
+  return "daily";
+}
+
 export function serializeHabit(habit: HabitWithProgress): HabitItem {
   return {
     id: habit.id,
@@ -45,7 +54,7 @@ export function serializeHabit(habit: HabitWithProgress): HabitItem {
     area: habit.area ? serializeFocusArea(habit.area) : null,
     title: habit.title,
     description: habit.description,
-    frequencyType: habit.frequencyType === "weekly" ? "weekly" : "daily",
+    frequencyType: normalizeFrequencyType(habit.frequencyType),
     targetPerPeriod: habit.targetPerPeriod,
     targetDays: habit.targetDays ?? [],
     unit: habit.unit ?? null,
@@ -60,6 +69,8 @@ export function serializeHabit(habit: HabitWithProgress): HabitItem {
     todayDone: habit.todayDone,
     weekCount: habit.weekCount,
     weekDone: habit.weekDone,
+    monthCount: habit.monthCount,
+    monthDone: habit.monthDone,
     currentStreak: habit.currentStreak,
     longestStreak: habit.longestStreak,
     completionRate30d: habit.completionRate30d,
@@ -68,13 +79,19 @@ export function serializeHabit(habit: HabitWithProgress): HabitItem {
   };
 }
 
+export function habitStreakUnit(frequencyType: HabitFrequencyType): string {
+  if (frequencyType === "monthly") return "月";
+  if (frequencyType === "weekly") return "周";
+  return "天";
+}
+
 export function formatHabitFrequency(
   habit: Pick<HabitItem, "frequencyType" | "targetPerPeriod" | "unit">,
 ): string {
   const unit = habit.unit?.trim() || "次";
-  return habit.frequencyType === "weekly"
-    ? `每周 ${habit.targetPerPeriod} ${unit}`
-    : `每日 ${habit.targetPerPeriod} ${unit}`;
+  if (habit.frequencyType === "monthly") return `每月 ${habit.targetPerPeriod} ${unit}`;
+  if (habit.frequencyType === "weekly") return `每周 ${habit.targetPerPeriod} ${unit}`;
+  return `每日 ${habit.targetPerPeriod} ${unit}`;
 }
 
 export const HABIT_COLOR_PRESETS = [

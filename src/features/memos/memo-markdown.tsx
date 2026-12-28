@@ -3,10 +3,17 @@
 import React, { createContext, memo, useContext, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { splitTextWithTags } from "@/lib/memo-tags";
+import {
+  escapeIntrawordAsterisks,
+  remarkSoftBreaks,
+  splitTextWithTags,
+} from "@/lib/memo-tags";
 import { cn } from "@/lib/utils";
 
-const REMARK_PLUGINS = [remarkGfm];
+const REMARK_PLUGINS: React.ComponentProps<typeof ReactMarkdown>["remarkPlugins"] = [
+  [remarkGfm, { singleTilde: false }],
+  remarkSoftBreaks,
+];
 
 interface MemoTagRenderCtx {
   activeTag?: string;
@@ -137,6 +144,7 @@ export const MemoMarkdown = memo(function MemoMarkdown({
   className?: string;
 }) {
   const ctxValue = useMemo(() => ({ activeTag, onTagClick }), [activeTag, onTagClick]);
+  const normalizedContent = useMemo(() => escapeIntrawordAsterisks(content), [content]);
   return (
     <TagRenderContext.Provider value={ctxValue}>
       <div
@@ -148,7 +156,7 @@ export const MemoMarkdown = memo(function MemoMarkdown({
         )}
       >
         <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
-          {content}
+          {normalizedContent}
         </ReactMarkdown>
       </div>
     </TagRenderContext.Provider>

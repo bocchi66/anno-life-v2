@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -15,9 +16,18 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { GoalStatus } from "@/db/schema";
+import { MarkdownContent } from "@/components/markdown-content";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
-import { Input, Textarea } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
+
+const TaskMarkdownEditor = dynamic(
+  () => import("@/features/tasks/task-markdown-editor").then((m) => m.TaskMarkdownEditor),
+  {
+    ssr: false,
+    loading: () => <div className="min-h-[120px] animate-pulse rounded-xl border border-line bg-surface-2/40" />,
+  },
+);
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
@@ -439,9 +449,7 @@ export function GoalsWorkspace({
                         {goal.title}
                       </h2>
                       {goal.description ? (
-                        <p className="line-clamp-2 text-xs leading-relaxed text-muted">
-                          {goal.description}
-                        </p>
+                        <MarkdownContent content={goal.description} compact />
                       ) : null}
                     </div>
 
@@ -682,7 +690,7 @@ export function GoalsWorkspace({
 
       {/* Goal Create / Edit Modal */}
       <Dialog open={goalDialogOpen} onOpenChange={setGoalDialogOpen}>
-        <DialogContent title={editingGoal ? "编辑目标" : "新建目标 OKR"}>
+        <DialogContent title={editingGoal ? "编辑目标" : "新建目标 OKR"} className="max-w-2xl">
           <form onSubmit={submitGoal} className="space-y-4">
             <div className="space-y-1.5">
               <Label>目标名称（Objective）</Label>
@@ -773,11 +781,14 @@ export function GoalsWorkspace({
             ) : null}
 
             <div className="space-y-1.5">
-              <Label>目标说明（可选）</Label>
-              <Textarea
+              <Label>目标说明（支持 Markdown，可选）</Label>
+              <TaskMarkdownEditor
                 value={goalDesc}
-                onChange={(e) => setGoalDesc(e.target.value)}
-                placeholder="为什么这个目标重要？"
+                onChange={setGoalDesc}
+                initialMode="edit"
+                rows={5}
+                minHeightClass="min-h-[120px]"
+                placeholder="写下目标背景、衡量标准或行动思路（支持 Markdown）…"
               />
             </div>
 
@@ -813,7 +824,7 @@ export function GoalsWorkspace({
                 <Input
                   value={areaName}
                   onChange={(e) => setAreaName(e.target.value)}
-                  placeholder="领域名称（如：健康、工作、创作）"
+                  placeholder="领域名称（如：健康）"
                 />
                 <Input
                   value={areaDesc}

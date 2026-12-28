@@ -235,7 +235,12 @@ export function CommandPalette({
           id: `habit-${habit.id}`,
           group: "习惯打卡",
           label: habit.title,
-          hint: habit.frequencyType === "weekly" ? "每周" : "每日",
+          hint:
+            habit.frequencyType === "monthly"
+              ? "每月"
+              : habit.frequencyType === "weekly"
+                ? "每周"
+                : "每日",
           icon: Flame,
           action: () => navigate("/habits"),
         });
