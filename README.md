@@ -321,29 +321,35 @@ pnpm smoke         # 浏览器冒烟（内置 /api/health 预检；需先启动 
 
 ### 2. 创建生产环境变量
 
+`docker-compose.yml` 会在解析配置时校验 `POSTGRES_PASSWORD`、`SESSION_SECRET`、`ADMIN_PASSWORD` 三个必填变量；**请先在与 `docker-compose.yml` 同级的目录生成非空的 `.env` 文件再执行 `docker compose pull` / `up -d`**（文件名必须是 `.env`，不能写成 `.env.local`）：
+
 ```bash
 cd /www/wwwroot/anno-life-v2
-cp .env.example .env
 
-# 生成两个随机值
-openssl rand -hex 32     # 填到 SESSION_SECRET
-openssl rand -hex 24     # 填到 POSTGRES_PASSWORD
-
-nano .env                # 或使用宝塔文件编辑器
+# 方式 A：一条命令自动生成随机密钥并写入 .env（把下面的“你的初始登录密码”改成你想设置的密码）
+cat > .env <<EOF
+APP_IMAGE=ghcr.io/bocchi66/anno-life-v2:latest
+POSTGRES_PASSWORD=$(openssl rand -hex 24)
+SESSION_SECRET=$(openssl rand -hex 32)
+ADMIN_PASSWORD=你的初始登录密码
+TZ=Asia/Shanghai
+EOF
 chmod 600 .env
 ```
 
-`.env` 至少要有：
+如果你习惯从模板手动编辑，也可以：
 
-```dotenv
-POSTGRES_PASSWORD=<上面生成的 hex>
-SESSION_SECRET=<上面生成的 hex>
-ADMIN_PASSWORD=<首次登录密码，登录后到设置里修改>
-TZ=Asia/Shanghai
+```bash
+cp .env.example .env
+openssl rand -hex 32     # 填到 SESSION_SECRET=
+openssl rand -hex 24     # 填到 POSTGRES_PASSWORD=
+nano .env                # 补全上面两项以及 ADMIN_PASSWORD=，也可用宝塔文件编辑器修改
+chmod 600 .env
 ```
 
-- `POSTGRES_PASSWORD` 请使用 hex（不要包含 `@ : / #` 等字符），因为它会拼进 `DATABASE_URL`。
+- `POSTGRES_PASSWORD` 请使用纯 hex（不要包含 `@ : / #` 等字符），因为它会拼进 `DATABASE_URL`。
 - `ADMIN_PASSWORD` 只在数据库里还没有密码哈希时生效；首次登录后到「设置 → 安全」修改密码，之后以数据库中的哈希为准。
+- 如果是从旧服务器迁移数据，请沿用旧服务器 `.env` 中的 `SESSION_SECRET`，否则数据库中加密保存的 TMDB / Steam API Key 无法解密。
 
 ### 3. 拉取镜像、启动与常用命令
 
@@ -463,7 +469,7 @@ docker compose ps
 
 | 现象 | 处理 |
 | --- | --- |
-| `docker compose` 提示 `POSTGRES_PASSWORD is required` | `.env` 未创建或变量为空；补全后重新执行 |
+| `error while interpolating ... required variable ADMIN_PASSWORD / SESSION_SECRET / POSTGRES_PASSWORD is missing a value` | 同目录下缺少 `.env`（不能写成 `.env.local`），或三项必填变量仍是空的；按上方「2. 创建生产环境变量」生成并填好非空值后再执行 `docker compose pull && docker compose up -d` |
 | 宝塔访问 502 | `docker compose ps` 看 app 是否 healthy；`docker compose logs app` 看报错；确认代理目标是 `127.0.0.1:3100` |
 | 登录成功但立刻跳回登录页 | 反代没有传 `X-Forwarded-Proto https`；补上后重载 Nginx |
 | 搜索提示 `fetch failed (getaddrinfo ENOTFOUND ...)` 或 `ETIMEDOUT` | 容器 DNS 解析失败或无法直连外网；检查服务器 DNS 或配置下方出站代理 |
