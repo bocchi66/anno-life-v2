@@ -110,20 +110,27 @@ pnpm seed --clear    # 清空演示数据，回到空档案
 ### 使用 PostgreSQL（推荐长期使用）
 
 ```bash
-# .env.local
-DATABASE_URL=postgres://anon:anon@localhost:5432/anonlife
-SESSION_SECRET=<随机字符串>
+# .env.local（把尖括号内的参数替换为你自己的数据库信息与随机密钥）
+DATABASE_URL=postgres://<数据库用户名>:<数据库密码>@localhost:5432/<数据库名>
+SESSION_SECRET=<随机字符串，可用 openssl rand -hex 32 生成>
 ```
 
 启动时会自动执行 `drizzle/` 下的 SQL 迁移；Schema 变更通过新增 `drizzle/` 下的幂等手写 SQL 迁移维护并自动生效。
 
 ### Docker Compose
 
-默认拉取预构建好的 `linux/amd64` 精简镜像（无需在低配服务器上编译）：
+默认拉取官方公开的 `linux/amd64` 精简镜像 `ghcr.io/bocchi66/anno-life-v2:latest`（无需在低配服务器上编译）。首次启动需先生成非空 `.env`（把下面 `<替换为你的初始登录密码>` 改成你自己的密码）：
 
 ```bash
-cp .env.example .env
-# 必填：POSTGRES_PASSWORD / SESSION_SECRET / ADMIN_PASSWORD
+cat > .env <<EOF
+APP_IMAGE=ghcr.io/bocchi66/anno-life-v2:latest
+POSTGRES_PASSWORD=$(openssl rand -hex 24)
+SESSION_SECRET=$(openssl rand -hex 32)
+ADMIN_PASSWORD=<替换为你的初始登录密码>
+TZ=Asia/Shanghai
+EOF
+chmod 600 .env
+
 docker compose pull && docker compose up -d
 ```
 
@@ -315,23 +322,24 @@ pnpm smoke         # 浏览器冒烟（内置 /api/health 预检；需先启动 
 
 - Linux 服务器（x86_64 / arm64 均可），已安装 Docker 24+ 与 Docker Compose v2（`docker compose version` 可用）。
 - 宝塔面板已安装 Nginx，并准备一个已解析到服务器 IP 的域名。
-- 任选其一将代码放到 `/www/wwwroot/anno-life-v2`（上传时不要带上本地的 `.data/`、`.next/`、`node_modules/`、`.env`，`.dockerignore` 已排除）：
+- 任选其一将代码放到 `<你的部署目录>`（例如 `/www/wwwroot/anno-life-v2`；上传时不要带上本地的 `.data/`、`.next/`、`node_modules/`、`.env`，`.dockerignore` 已排除）：
   - 宝塔「文件」上传项目压缩包并解压；
-  - 或在服务器终端执行 `git clone <你的仓库地址> /www/wwwroot/anno-life-v2`。
+  - 或在服务器终端执行 `git clone https://github.com/bocchi66/anno-life-v2.git <你的部署目录>`（如果自己 Fork 了仓库，替换为 `<你Fork后的仓库地址>`）。
 
 ### 2. 创建生产环境变量
 
 `docker-compose.yml` 会在解析配置时校验 `POSTGRES_PASSWORD`、`SESSION_SECRET`、`ADMIN_PASSWORD` 三个必填变量；**请先在与 `docker-compose.yml` 同级的目录生成非空的 `.env` 文件再执行 `docker compose pull` / `up -d`**（文件名必须是 `.env`，不能写成 `.env.local`）：
 
 ```bash
-cd /www/wwwroot/anno-life-v2
+cd <你的部署目录>  # 例如 /www/wwwroot/anno-life-v2
 
-# 方式 A：一条命令自动生成随机密钥并写入 .env（把下面的“你的初始登录密码”改成你想设置的密码）
+# 方式 A：一条命令自动生成随机密钥并写入 .env（把 <替换为你的初始登录密码> 改成你想设置的密码）
+# 若使用 Fork 自建或自定义镜像仓库，将 APP_IMAGE 替换为你的镜像地址
 cat > .env <<EOF
 APP_IMAGE=ghcr.io/bocchi66/anno-life-v2:latest
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 SESSION_SECRET=$(openssl rand -hex 32)
-ADMIN_PASSWORD=你的初始登录密码
+ADMIN_PASSWORD=<替换为你的初始登录密码>
 TZ=Asia/Shanghai
 EOF
 chmod 600 .env
@@ -357,16 +365,19 @@ chmod 600 .env
 
 按你的镜像托管偏好任选一种方式：
 
-#### 方式一：GitHub Actions 自动构建推到 GHCR（推荐）
+#### 方式一：直接拉取 GitHub Actions 构建的 GHCR 镜像（推荐）
 
-每次推送到 `main` 分支，GitHub Actions（[docker-publish.yml](.github/workflows/docker-publish.yml)）会自动构建基于 Next.js `standalone` 的 `linux/amd64` 瘦身镜像，并在临时 PostgreSQL 16 容器中完成真实端到端冒烟验证后，自动推送到 `ghcr.io/bocchi66/anno-life-v2:latest`。
+默认 `ghcr.io/bocchi66/anno-life-v2:latest` 为公开镜像，直接执行 `docker compose pull && docker compose up -d` 即可，无需登录。如果你 Fork 了本仓库并通过自己的 GitHub Actions（[docker-publish.yml](.github/workflows/docker-publish.yml)）自动推送（每次推送 `main` 会构建 `linux/amd64` 镜像并在临时 PostgreSQL 16 容器中跑通冒烟测试）：
 
 ```bash
-# 1) 若 GitHub 仓库或 Package 为私有，服务器首次拉取前先登录 GHCR（使用带 read:packages 权限的 PAT）
-echo "<GITHUB_PAT>" | docker login ghcr.io -u bocchi66 --password-stdin
+# 1) 若你自己 Fork 后的 GHCR Package 仍为 Private（私有），首次拉取前先登录（使用带 read:packages 权限的 PAT）
+echo "<你的GITHUB_PAT>" | docker login ghcr.io -u <你的GitHub用户名> --password-stdin
 #    若已在 GitHub Package 设置里改为 Public，则无需登录
 
-# 2) 拉取并后台启动
+# 2) 若使用了你自己 Fork 的仓库，请把 .env 中的 APP_IMAGE 改为：
+#    APP_IMAGE=ghcr.io/<你的GitHub用户名>/anno-life-v2:latest
+
+# 3) 拉取并后台启动
 docker compose pull && docker compose up -d
 docker compose ps
 docker compose logs -f app
@@ -377,17 +388,17 @@ docker compose logs -f app
 如果服务器访问 `ghcr.io` 较慢，可以在本地电脑（安装 Docker Desktop 后）直接交叉构建 `linux/amd64` 镜像并推送到阿里云容器镜像服务 ACR 或 Docker Hub：
 
 ```bash
-# 在本地电脑执行（替换为你自己的镜像仓库地址）
-docker login registry.cn-hangzhou.aliyuncs.com
+# 在本地电脑执行（替换为你自己的镜像仓库域名与命名空间，例如 registry.cn-hangzhou.aliyuncs.com）
+docker login <你的镜像仓库域名>
 docker buildx build --platform linux/amd64 \
-  -t registry.cn-hangzhou.aliyuncs.com/<命名空间>/anno-life-v2:latest \
+  -t <你的镜像仓库域名>/<你的命名空间>/anno-life-v2:latest \
   --push .
 ```
 
 然后在服务器 `.env` 中覆盖 `APP_IMAGE`，再拉取启动：
 
 ```dotenv
-APP_IMAGE=registry.cn-hangzhou.aliyuncs.com/<命名空间>/anno-life-v2:latest
+APP_IMAGE=<你的镜像仓库域名>/<你的命名空间>/anno-life-v2:latest
 ```
 
 ```bash
@@ -439,7 +450,7 @@ proxy_http_version 1.1;
 - `X-Real-IP $remote_addr` 用于登录接口按真实客户端 IP 进行防爆破限流。
 - `X-Forwarded-Proto $scheme` 用于 HTTPS 下为登录 Cookie 自动加 `Secure` 标记，缺少它可能导致登录后反复跳回登录页。
 
-5. 浏览器访问 `https://你的域名`，用 `.env` 中的 `ADMIN_PASSWORD` 登录，立即到「设置 → 安全」修改密码；再到「设置 → 兴趣档案」填写 TMDB / Steam 等 API Key。
+5. 浏览器访问 `https://<你的域名>`，用 `.env` 中的 `ADMIN_PASSWORD` 登录，立即到「设置 → 安全」修改密码；再到「设置 → 兴趣档案」填写 TMDB / Steam 等 API Key。
 
 ### 5. 数据备份与版本更新
 
@@ -449,18 +460,20 @@ proxy_http_version 1.1;
 
 ```bash
 # 手动备份数据库（建议加入宝塔计划任务每日执行）
-cd /www/wwwroot/anno-life-v2
+cd <你的部署目录>  # 例如 /www/wwwroot/anno-life-v2
 docker compose exec -T db pg_dump -U anon -d anonlife > "backup-$(date +%F-%H%M).sql"
 
-# 备份上传附件卷（anon_uploads）
-docker run --rm -v anno-life-v2_anon_uploads:/data -v "$(pwd)":/backup alpine \
-  tar czf "/backup/uploads-$(date +%F-%H%M).tar.gz" -C /data .
+# 备份上传附件（通过 running 中的 app 容器打包，不依赖目录名或 Docker 卷前缀）
+docker compose exec -T app tar czf - -C /data/uploads . > "uploads-$(date +%F-%H%M).tar.gz"
 
-# 恢复数据库
-cat backup-2026-01-01-1200.sql | docker compose exec -T db psql -U anon -d anonlife
+# 恢复数据库（将 <数据库备份文件名.sql> 替换为实际文件名，例如 backup-2026-01-01-1200.sql）
+docker compose exec -T db psql -U anon -d anonlife < "<数据库备份文件名.sql>"
+
+# 恢复上传附件（将 <附件备份文件名.tar.gz> 替换为实际文件名）
+docker compose exec -T app tar xzf - -C /data/uploads < "<附件备份文件名.tar.gz>"
 
 # 更新版本（更新前建议先备份数据库）
-git pull                       # 同步 compose / .env.example 等配置更新
+git pull                       # 若通过 git 部署，同步 compose / .env.example 等配置更新
 docker compose pull && docker compose up -d
 docker compose ps
 ```
@@ -477,11 +490,11 @@ docker compose ps
 | 端口被占用 | 修改 compose 中 `127.0.0.1:3100:3100` 的主机端口，并同步修改宝塔反代目标 |
 | 数据库连接失败 | `docker compose logs db`；确认 `POSTGRES_PASSWORD` 未改过（改密码不会改已有数据卷的密码） |
 
-如果服务器无法直连 TMDB / Bangumi，可在 `.env` 中配置标准出站代理并重建容器（若代理在宿主机上可使用 `host.docker.internal`）：
+如果服务器无法直连 TMDB / Bangumi，可在 `.env` 中配置标准出站代理并重建容器（若代理在宿主机上可使用 `host.docker.internal`，把 `<你的代理端口>` 替换为实际端口，例如 `7890`）：
 
 ```dotenv
-HTTPS_PROXY=http://host.docker.internal:7890
-HTTP_PROXY=http://host.docker.internal:7890
+HTTPS_PROXY=http://host.docker.internal:<你的代理端口>
+HTTP_PROXY=http://host.docker.internal:<你的代理端口>
 NO_PROXY=db,localhost,127.0.0.1
 ```
 
