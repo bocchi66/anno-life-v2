@@ -67,8 +67,7 @@ export function CollectionsView({ collections }: { collections: CollectionSummar
     <div className="fade-up space-y-8">
       <header className="flex items-end justify-between gap-4 border-b border-line pb-6">
         <div>
-          <p className="eyebrow">COLLECTIONS</p>
-          <h1 className="display mt-1.5 text-3xl leading-[1.1] sm:text-[2.5rem]">片单</h1>
+          <h1 className="display text-3xl leading-[1.1] sm:text-[2.5rem]">片单</h1>
           <p className="mt-2 text-[15px] text-muted">把散落的作品收进一个有名字的集合，例如「2026 年度最佳」。</p>
         </div>
         <Dialog open={open} onOpenChange={setOpen}>

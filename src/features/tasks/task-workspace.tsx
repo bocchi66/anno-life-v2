@@ -1,12 +1,17 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CalendarDays, Kanban, LayoutGrid, ListChecks, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import type { TaskPriority, TaskStatus } from "@/db/schema";
 import { apiFetch, jsonBody } from "@/lib/client-api";
+import {
+  DEFAULT_TASK_CALENDAR_PREFS,
+  normalizeTaskCalendarPrefs,
+  type TaskCalendarPrefs,
+} from "@/lib/task-calendar-prefs";
 import { DEFAULT_TASK_CATEGORIES, type TaskCategoryOption } from "@/lib/task-categories";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
@@ -55,6 +60,7 @@ export function TaskWorkspace({
   initialView,
   initialHasMoreHistory = false,
   initialCategories = DEFAULT_TASK_CATEGORIES,
+  initialCalendarPrefs = DEFAULT_TASK_CALENDAR_PREFS,
   projectOptions = [],
   goalOptions = [],
 }: {
@@ -62,6 +68,7 @@ export function TaskWorkspace({
   initialView: TaskViewMode;
   initialHasMoreHistory?: boolean;
   initialCategories?: TaskCategoryOption[];
+  initialCalendarPrefs?: TaskCalendarPrefs;
   projectOptions?: Array<{ id: string; title: string; goalId: string | null }>;
   goalOptions?: Array<{ id: string; title: string }>;
 }) {
@@ -71,6 +78,10 @@ export function TaskWorkspace({
 
   const [tasks, setTasks] = useState<TaskItem[]>(initialTasks);
   const [categories, setCategories] = useState<TaskCategoryOption[]>(initialCategories);
+  const [calendarPrefs, setCalendarPrefs] = useState<TaskCalendarPrefs>(initialCalendarPrefs);
+  const [prefsSaveState, setPrefsSaveState] = useState<"idle" | "saving" | "saved">("idle");
+  const prefsSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prefsSaveSeqRef = useRef(0);
   const [hasMoreHistory, setHasMoreHistory] = useState(initialHasMoreHistory);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [view, setView] = useState<TaskViewMode>(initialView);
@@ -116,6 +127,56 @@ export function TaskWorkspace({
       toast.error(error instanceof Error ? error.message : "保存待办类型失败");
       throw error;
     }
+  }
+
+  useEffect(() => {
+    return () => {
+      if (prefsSaveTimerRef.current) clearTimeout(prefsSaveTimerRef.current);
+    };
+  }, []);
+
+  async function persistCalendarPrefs(next: TaskCalendarPrefs, seq: number) {
+    try {
+      const saved = await apiFetch<TaskCalendarPrefs>("/api/tasks/calendar-prefs", {
+        method: "PUT",
+        ...jsonBody(next),
+      });
+      if (prefsSaveSeqRef.current === seq) {
+        setCalendarPrefs(saved);
+        setPrefsSaveState("saved");
+      }
+    } catch (error) {
+      if (prefsSaveSeqRef.current === seq) {
+        setPrefsSaveState("idle");
+      }
+      toast.error(error instanceof Error ? error.message : "保存日历配置失败");
+    }
+  }
+
+  function updateCalendarPrefs(patch: Partial<TaskCalendarPrefs>) {
+    const next = normalizeTaskCalendarPrefs({ ...calendarPrefs, ...patch });
+    setCalendarPrefs(next);
+    setPrefsSaveState("saving");
+    const seq = ++prefsSaveSeqRef.current;
+    if (prefsSaveTimerRef.current) {
+      clearTimeout(prefsSaveTimerRef.current);
+    }
+    prefsSaveTimerRef.current = setTimeout(() => {
+      prefsSaveTimerRef.current = null;
+      void persistCalendarPrefs(next, seq);
+    }, 350);
+  }
+
+  function resetCalendarPrefs() {
+    const next = { ...DEFAULT_TASK_CALENDAR_PREFS };
+    setCalendarPrefs(next);
+    setPrefsSaveState("saving");
+    const seq = ++prefsSaveSeqRef.current;
+    if (prefsSaveTimerRef.current) {
+      clearTimeout(prefsSaveTimerRef.current);
+      prefsSaveTimerRef.current = null;
+    }
+    void persistCalendarPrefs(next, seq);
   }
 
   async function loadAllHistory() {
@@ -407,8 +468,7 @@ export function TaskWorkspace({
     <div data-section="tasks" className="fade-up space-y-6">
       <header className="flex flex-col gap-4 border-b border-line pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="eyebrow">TASKS · CALENDAR</p>
-          <h1 className="display mt-1.5 text-3xl leading-[1.1] sm:text-[2.5rem]">日历待办规划</h1>
+          <h1 className="display text-3xl leading-[1.1] sm:text-[2.5rem]">日历待办规划</h1>
           <p className="mt-2 text-sm text-muted">
             {openCount} 项进行中 · 点击日期或新建待办打开详情页，支持多选类型、Markdown 正文与拖拽跨天改期。
           </p>
@@ -548,6 +608,10 @@ export function TaskWorkspace({
         <CalendarView
           tasks={visibleTasks}
           categories={categories}
+          prefs={calendarPrefs}
+          prefsSaveState={prefsSaveState}
+          onChangePrefs={updateCalendarPrefs}
+          onResetPrefs={resetCalendarPrefs}
           onSelectTask={openEditModal}
           onToggleDone={(t) => void handleToggleDone(t)}
           onContextMenuTask={handleTaskContextMenu}

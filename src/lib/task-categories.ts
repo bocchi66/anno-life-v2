@@ -19,7 +19,11 @@ export interface TaskCategoryOption {
 
 export const TASK_CATEGORY_STYLES: Record<
   TaskCategoryColor,
-  { label: string; pillClass: string; dotClass: string }
+  {
+    label: string;
+    pillClass: string;
+    dotClass: string;
+  }
 > = {
   yellow: {
     label: "琥珀黄",

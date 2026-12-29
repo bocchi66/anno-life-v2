@@ -17,11 +17,14 @@ import { inProgressEntries, libraryFacets } from "./library";
 import { activityYearTotals, gameStats, overviewStats, readingStats, statusCounts } from "./stats";
 import {
   getPerfBucket,
+  getOrLoadPageSnapshot,
   invalidateArchiveCaches,
   invalidateMemoCountsCache,
   invalidateTaskCountsCache,
+  isMutatingSql,
   resetPerfCachesForDb,
 } from "./perf-cache";
+import { listActiveGoalOptions, listActiveProjectOptions } from "./goals";
 
 describe("performance caches RYOW & consolidated SQL parity", () => {
   let tmpDir: string;
@@ -171,5 +174,89 @@ describe("performance caches RYOW & consolidated SQL parity", () => {
     const stats = await getMemoStats(isolatedDb);
     expect(stats.total).toBe(0);
     await c.close();
+  });
+
+  it("identifies mutating SQL, deduplicates concurrent snapshot loads, and invalidates RYOW on Drizzle writes", async () => {
+    expect(isMutatingSql("SELECT * FROM tasks WHERE title = 'update'")).toBe(false);
+    expect(isMutatingSql("WITH x AS (SELECT 1) SELECT * FROM x")).toBe(false);
+    expect(isMutatingSql("INSERT INTO tasks (title) VALUES ('a')")).toBe(true);
+    expect(isMutatingSql("  update memos set archived = true")).toBe(true);
+    expect(isMutatingSql("DELETE FROM tasks WHERE id = '1'")).toBe(true);
+    expect(isMutatingSql("WITH cte AS (SELECT id FROM tasks) UPDATE tasks SET status = 'done'")).toBe(true);
+
+    const db = await getDb();
+    resetPerfCachesForDb(db);
+    const bucket = getPerfBucket(db, true);
+
+    let loadCount = 0;
+    const loader = async () => {
+      loadCount += 1;
+      const rows = await db.select().from(schema.tasks);
+      return rows.length;
+    };
+
+    // Concurrent calls share in-flight promise
+    const [r1, r2] = await Promise.all([
+      getOrLoadPageSnapshot(db, "tasks-len", 30_000, loader, true),
+      getOrLoadPageSnapshot(db, "tasks-len", 30_000, loader, true),
+    ]);
+    expect(r1).toBe(r2);
+    expect(loadCount).toBe(1);
+
+    // Subsequent call within TTL hits cached snapshot without running loader
+    const r3 = await getOrLoadPageSnapshot(db, "tasks-len", 30_000, loader, true);
+    expect(r3).toBe(r1);
+    expect(loadCount).toBe(1);
+
+    // Drizzle write triggers logger -> automatic invalidation of pageSnapshots
+    const genBeforeWrite = bucket.dataGen;
+    await db.insert(schema.tasks).values({ title: "Trigger Snapshot Invalidation", status: "todo", priority: "p2" });
+    expect(bucket.dataGen).toBeGreaterThan(genBeforeWrite);
+
+    // Immediate post-write read sees the new row (strict RYOW)
+    const r4 = await getOrLoadPageSnapshot(db, "tasks-len", 30_000, loader, true);
+    expect(r4).toBe(r1 + 1);
+    expect(loadCount).toBe(2);
+
+    // After suppression window passes, subsequent read caches and hits again
+    bucket.suppressCacheUntil = 0;
+    const r5 = await getOrLoadPageSnapshot(db, "tasks-len", 30_000, loader, true);
+    const r6 = await getOrLoadPageSnapshot(db, "tasks-len", 30_000, loader, true);
+    expect(r5).toBe(r1 + 1);
+    expect(r6).toBe(r1 + 1);
+    expect(loadCount).toBe(3);
+
+    // Lightweight active options only return non-archived goals & projects
+    const [activeGoal] = await db
+      .insert(schema.goals)
+      .values({ title: "Active Goal", status: "active" })
+      .returning();
+    await db.insert(schema.goals).values({ title: "Archived Goal", status: "archived" });
+    const [activeProj] = await db
+      .insert(schema.projects)
+      .values({ title: "Active Project", status: "active", goalId: activeGoal.id })
+      .returning();
+    await db.insert(schema.projects).values({ title: "Archived Project", status: "archived" });
+
+    const [goalOpts, projOpts] = await Promise.all([
+      listActiveGoalOptions(db),
+      listActiveProjectOptions(db),
+    ]);
+    expect(goalOpts.some((g) => g.id === activeGoal.id && g.title === "Active Goal")).toBe(true);
+    expect(goalOpts.some((g) => g.title === "Archived Goal")).toBe(false);
+    expect(projOpts.some((p) => p.id === activeProj.id && p.goalId === activeGoal.id)).toBe(true);
+    expect(projOpts.some((p) => p.title === "Archived Project")).toBe(false);
+
+    // Legacy HMR-preserved bucket shape missing pageSnapshots/inFlightSnapshots should self-heal
+    const legacyBucket = getPerfBucket(db, true) as unknown as Record<string, unknown>;
+    delete legacyBucket.pageSnapshots;
+    delete legacyBucket.inFlightSnapshots;
+    delete legacyBucket.dataGen;
+    delete legacyBucket.suppressCacheUntil;
+    const healed = await getOrLoadPageSnapshot(db, "hmr-heal", 30_000, async () => 42, true);
+    expect(healed).toBe(42);
+    expect(getPerfBucket(db, true).pageSnapshots.get("hmr-heal")?.value).toBe(42);
+
+    resetPerfCachesForDb(db);
   });
 });

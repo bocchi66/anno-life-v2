@@ -255,8 +255,7 @@ export function SearchView({
   return (
     <div className="fade-up mx-auto max-w-5xl space-y-8">
       <header>
-        <p className="eyebrow">DISCOVER · ADD</p>
-        <h1 className="display mt-1.5 text-3xl leading-[1.1] sm:text-[2.5rem]">找一部作品</h1>
+        <h1 className="display text-3xl leading-[1.1] sm:text-[2.5rem]">找一部作品</h1>
         <p className="mt-2 text-[15px] text-muted">
           从外部数据源搜索元数据，一键收进你的档案。也可以直接粘贴 Steam / TMDB / Bangumi 链接或 ISBN。
         </p>
@@ -403,8 +402,7 @@ export function SearchView({
 
       {isbnResults.length ? (
         <section>
-          <p className="eyebrow">ISBN LOOKUP</p>
-          <h2 className="display mt-1 text-2xl">ISBN 查询结果</h2>
+          <h2 className="display text-2xl">ISBN 查询结果</h2>
           <div className="mt-4 space-y-2">
             {isbnResults.map((result) => (
               <article
@@ -459,8 +457,7 @@ export function SearchView({
 
       {candidates?.length ? (
         <section>
-          <p className="eyebrow">RECOGNIZED</p>
-          <h2 className="display mt-1 text-2xl">从链接识别到 {candidates.length} 个作品</h2>
+          <h2 className="display text-2xl">从链接识别到 {candidates.length} 个作品</h2>
           <div className="mt-4 space-y-2">
             {candidates.map((candidate) => (
               <div
@@ -498,13 +495,10 @@ export function SearchView({
       ) : payload && payload.results.length ? (
         <section>
           <div className="flex items-end justify-between">
-            <div>
-              <p className="eyebrow">RESULTS</p>
-              <h2 className="display mt-1 text-2xl">
-                {payload.results.length} 个结果
-                <span className="ml-2 font-sans text-xs font-normal text-muted">按匹配度排序</span>
-              </h2>
-            </div>
+            <h2 className="display text-2xl">
+              {payload.results.length} 个结果
+              <span className="ml-2 font-sans text-xs font-normal text-muted">按匹配度排序</span>
+            </h2>
           </div>
 
           <div className="mt-4 space-y-2">

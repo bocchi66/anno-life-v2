@@ -5,6 +5,7 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DB } from "@/db";
 import * as schema from "@/db/schema";
+import { collapseDayCellEvents, monthRangeForCalendar } from "@/features/calendar/types";
 import { getLifeCalendarMonth } from "./life-calendar";
 
 describe("getLifeCalendarMonth full-system aggregation", () => {
@@ -183,5 +184,97 @@ describe("getLifeCalendarMonth full-system aggregation", () => {
     expect(res.countsByCategory.health).toBe(2);
     expect(res.totalEvents).toBe(14);
     expect(res.activeDaysCount).toBe(7);
+  });
+
+  it("deduplicates same-day archive logs & reviews in cell view while preserving drawer details and sunday-start coverage", async () => {
+    const [animeItem] = await db
+      .insert(schema.items)
+      .values({ type: "anime_series", title: "葬送的芙莉莲" })
+      .returning();
+    const [animeEntry] = await db
+      .insert(schema.entries)
+      .values({
+        itemId: animeItem.id,
+        status: "in_progress",
+      })
+      .returning();
+
+    // Multiple episode logs + long review for the same archive entry on 2026-12-20, plus another item & task on same day
+    await db.insert(schema.logs).values([
+      {
+        entryId: animeEntry.id,
+        kind: "episode_watch",
+        progressTo: 3,
+        occurredAt: new Date("2026-12-20T19:00:00+08:00"),
+      },
+      {
+        entryId: animeEntry.id,
+        kind: "episode_watch",
+        progressTo: 4,
+        occurredAt: new Date("2026-12-20T19:25:00+08:00"),
+      },
+      {
+        entryId: animeEntry.id,
+        kind: "episode_watch",
+        progressTo: 5,
+        occurredAt: new Date("2026-12-20T19:50:00+08:00"),
+      },
+    ]);
+    await db.insert(schema.reviews).values({
+      entryId: animeEntry.id,
+      title: "旅途的温度",
+      body: "平淡却动人",
+      createdAt: new Date("2026-12-20T21:00:00+08:00"),
+    });
+
+    const [bookItem] = await db
+      .insert(schema.items)
+      .values({ type: "book", title: "局外人" })
+      .returning();
+    const [bookEntry] = await db
+      .insert(schema.entries)
+      .values({ itemId: bookItem.id, status: "in_progress" })
+      .returning();
+    await db.insert(schema.logs).values({
+      entryId: bookEntry.id,
+      kind: "read_session",
+      progressTo: 88,
+      occurredAt: new Date("2026-12-20T22:00:00+08:00"),
+    });
+
+    await db.insert(schema.memos).values({
+      content: "周日边角覆盖测试",
+      tags: [],
+      createdAt: new Date("2026-11-29T10:00:00+08:00"),
+    });
+
+    const monGrid = monthRangeForCalendar("2026-12", "monday");
+    const sunGrid = monthRangeForCalendar("2026-12", "sunday");
+    expect(monGrid.gridStart).toBe("2026-11-30");
+    expect(sunGrid.gridStart).toBe("2026-11-29");
+
+    const res = await getLifeCalendarMonth("2026-12", db);
+
+    // Drawer raw events preserve all 4 events for 葬送的芙莉莲 + 1 for 局外人
+    const dec20Raw = res.events.filter((e) => e.date === "2026-12-20");
+    expect(dec20Raw).toHaveLength(5);
+    expect(dec20Raw.slice(0, 4).every((e) => e.dedupeKey === `archive:${animeEntry.id}`)).toBe(true);
+
+    // Cell view collapses the 4 events of 葬送的芙莉莲 into 1 entry while keeping 局外人
+    const dec20Cells = collapseDayCellEvents(dec20Raw);
+    expect(dec20Cells).toHaveLength(2);
+    expect(dec20Cells[0]).toMatchObject({
+      title: "葬送的芙莉莲",
+      badge: "第 3~5 集",
+      mergedCount: 4,
+    });
+    expect(dec20Cells[1]).toMatchObject({
+      title: "局外人",
+      badge: "读至 88 页",
+      mergedCount: 1,
+    });
+
+    // Sunday-start edge date 2026-11-29 is present in returned events without inflating December count
+    expect(res.events.some((e) => e.date === "2026-11-29")).toBe(true);
   });
 });

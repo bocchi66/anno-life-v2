@@ -170,18 +170,29 @@ export function addMonthsYmd(ymd: string, deltaMonths: number): string {
   return `${targetYear}-${pad(targetMon + 1)}-01`;
 }
 
-export function startOfWeekMonday(ymd: string): string {
+export function startOfWeek(
+  ymd: string,
+  weekStart: "monday" | "sunday" = "monday",
+): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
   if (!m) return ymd;
   const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-  const monOffset = (dt.getUTCDay() + 6) % 7;
-  return addDaysYmd(ymd, -monOffset);
+  const offset = weekStart === "sunday" ? dt.getUTCDay() : (dt.getUTCDay() + 6) % 7;
+  return addDaysYmd(ymd, -offset);
 }
 
-export function monthGridDays(year: number, monthIndex0: number): Array<{ ymd: string; inMonth: boolean; day: number }> {
+export function startOfWeekMonday(ymd: string): string {
+  return startOfWeek(ymd, "monday");
+}
+
+export function monthGridDays(
+  year: number,
+  monthIndex0: number,
+  weekStart: "monday" | "sunday" = "monday",
+): Array<{ ymd: string; inMonth: boolean; day: number }> {
   const pad = (n: number) => String(n).padStart(2, "0");
   const firstYmd = `${year}-${pad(monthIndex0 + 1)}-01`;
-  const startYmd = startOfWeekMonday(firstYmd);
+  const startYmd = startOfWeek(firstYmd, weekStart);
   return Array.from({ length: 42 }, (_, idx) => {
     const ymd = addDaysYmd(startYmd, idx);
     const [, mStr, dStr] = ymd.split("-");

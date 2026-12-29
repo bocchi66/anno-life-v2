@@ -7,6 +7,7 @@ import {
   Package,
   Plus,
   Search,
+  Settings2,
   ShieldCheck,
   Tag,
   Trash2,
@@ -20,13 +21,18 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  ASSET_STATUS_TONE_META,
+  DEFAULT_ASSET_CONFIG,
+  resolveAssetKindLabel,
+  resolveAssetStatusOption,
+} from "@/lib/asset-config";
 import { apiFetch, jsonBody } from "@/lib/client-api";
 import { cn } from "@/lib/utils";
+import { AssetSettingsDialog } from "./asset-settings-dialog";
 import {
-  ASSET_CATEGORIES,
-  ASSET_KIND_META,
-  ASSET_STATUS_META,
   formatYuan,
+  type AssetConfigBundle,
   type AssetItem,
   type AssetsSummaryData,
 } from "./types";
@@ -42,31 +48,48 @@ function diffDaysLocal(startYmd: string, endYmd: string): number {
   return Math.max(1, Math.floor((eMs - sMs) / 86_400_000) + 1);
 }
 
+const DEFAULT_CONFIG_BUNDLE: AssetConfigBundle = {
+  config: DEFAULT_ASSET_CONFIG,
+  kindUsage: {},
+  categoryUsage: {},
+  statusUsage: {},
+  unmanagedKinds: [],
+  unmanagedCategories: [],
+  unmanagedStatuses: [],
+};
+
 export function AssetsWorkspace({
   todayYmd,
   initialItems,
   initialSummary,
+  initialConfigBundle = DEFAULT_CONFIG_BUNDLE,
 }: {
   todayYmd: string;
   initialItems: AssetItem[];
   initialSummary: AssetsSummaryData;
+  initialConfigBundle?: AssetConfigBundle;
 }) {
   const [items, setItems] = useState<AssetItem[]>(initialItems);
   const [summary, setSummary] = useState<AssetsSummaryData>(initialSummary);
+  const [configBundle, setConfigBundle] = useState<AssetConfigBundle>(initialConfigBundle);
   const [loading, setLoading] = useState(false);
 
-  const [kindFilter, setKindFilter] = useState<"all" | AssetKind>("all");
-  const [statusFilter, setStatusFilter] = useState<"all" | AssetStatus>("all");
+  const [kindFilter, setKindFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [categoryFilter, setCategoryFilter] = useState<string>("");
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortKey>("purchaseDate");
 
+  const config = configBundle.config;
+
   // Create / Edit dialog state
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [editing, setEditing] = useState<AssetItem | null>(null);
   const [name, setName] = useState("");
-  const [kind, setKind] = useState<AssetKind>("long_term");
-  const [status, setStatus] = useState<AssetStatus>("in_use");
-  const [category, setCategory] = useState<string>("数码硬件");
+  const [kind, setKind] = useState<AssetKind>(config.kinds[0]?.value ?? "long_term");
+  const [status, setStatus] = useState<AssetStatus>(config.statuses[0]?.value ?? "in_use");
+  const [category, setCategory] = useState<string>(config.categories[0] ?? "数码硬件");
   const [brand, setBrand] = useState("");
   const [purchasePriceYuan, setPurchasePriceYuan] = useState("");
   const [resalePriceYuan, setResalePriceYuan] = useState("");
@@ -79,12 +102,18 @@ export function AssetsWorkspace({
   const [deleting, setDeleting] = useState<AssetItem | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
 
-  async function refreshAssets() {
+  async function refreshAssets(withConfig = true) {
     setLoading(true);
     try {
-      const res = await apiFetch<{ items: AssetItem[]; summary: AssetsSummaryData }>("/api/assets");
-      setItems(res.items);
-      setSummary(res.summary);
+      const [assetsRes, nextBundle] = await Promise.all([
+        apiFetch<{ items: AssetItem[]; summary: AssetsSummaryData }>("/api/assets"),
+        withConfig
+          ? apiFetch<AssetConfigBundle>("/api/assets/config")
+          : Promise.resolve(null),
+      ]);
+      setItems(assetsRes.items);
+      setSummary(assetsRes.summary);
+      if (nextBundle) setConfigBundle(nextBundle);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "刷新物品列表失败");
     } finally {
@@ -92,11 +121,18 @@ export function AssetsWorkspace({
     }
   }
 
+  const allCategoriesInView = useMemo(() => {
+    const set = new Set<string>(config.categories);
+    for (const item of items) set.add(item.category);
+    return [...set];
+  }, [config.categories, items]);
+
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = items.filter((item) => {
       if (kindFilter !== "all" && item.kind !== kindFilter) return false;
       if (statusFilter !== "all" && item.status !== statusFilter) return false;
+      if (categoryFilter && item.category !== categoryFilter) return false;
       if (!q) return true;
       return (
         item.name.toLowerCase().includes(q) ||
@@ -112,7 +148,7 @@ export function AssetsWorkspace({
       if (sortBy === "holdingDays") return b.holdingDays - a.holdingDays;
       return b.purchaseDate.localeCompare(a.purchaseDate);
     });
-  }, [items, kindFilter, statusFilter, query, sortBy]);
+  }, [categoryFilter, items, kindFilter, statusFilter, query, sortBy]);
 
   const previewMetrics = useMemo(() => {
     const p = Number(purchasePriceYuan || "0");
@@ -132,9 +168,9 @@ export function AssetsWorkspace({
   function openNew() {
     setEditing(null);
     setName("");
-    setKind("long_term");
-    setStatus("in_use");
-    setCategory("数码硬件");
+    setKind(config.kinds[0]?.value ?? "long_term");
+    setStatus(config.statuses[0]?.value ?? "in_use");
+    setCategory(config.categories[0] ?? "数码硬件");
     setBrand("");
     setPurchasePriceYuan("");
     setResalePriceYuan("");
@@ -146,14 +182,21 @@ export function AssetsWorkspace({
   }
 
   function openEdit(item: AssetItem, presetRetire = false) {
+    const firstInactiveStatus =
+      config.statuses.find((s) => s.value === "sold")?.value ??
+      config.statuses.find((s) => !s.countsAsActive)?.value ??
+      item.status;
+
     setEditing(item);
     setName(item.name);
     setKind(item.kind);
-    setStatus(presetRetire ? "sold" : item.status);
+    setStatus(presetRetire ? firstInactiveStatus : item.status);
     setCategory(item.category);
     setBrand(item.brand ?? "");
     setPurchasePriceYuan((item.purchasePriceCents / 100).toFixed(2));
-    setResalePriceYuan(item.resalePriceCents !== null ? (item.resalePriceCents / 100).toFixed(2) : "");
+    setResalePriceYuan(
+      item.resalePriceCents !== null ? (item.resalePriceCents / 100).toFixed(2) : "",
+    );
     setPurchaseDate(item.purchaseDate);
     setRetiredDate(presetRetire ? item.retiredDate ?? todayYmd : item.retiredDate ?? "");
     setWarrantyUntil(item.warrantyUntil ?? "");
@@ -188,7 +231,7 @@ export function AssetsWorkspace({
         name: name.trim(),
         kind,
         status,
-        category: category.trim() || "数码硬件",
+        category: category.trim() || config.categories[0] || "数码硬件",
         brand: brand.trim() || null,
         purchasePriceCents: Math.round(parsedPrice * 100),
         resalePriceCents: parsedResale !== null ? Math.round(parsedResale * 100) : null,
@@ -235,23 +278,60 @@ export function AssetsWorkspace({
   }
 
   const maxCategoryNet = useMemo(
-    () =>
-      summary.byCategory.reduce((max, c) => Math.max(max, c.totalNetCostCents), 100),
+    () => summary.byCategory.reduce((max, c) => Math.max(max, c.totalNetCostCents), 100),
     [summary.byCategory],
   );
+
+  const kindHeadline = useMemo(() => {
+    const entries = config.kinds.slice(0, 2).map((k) => {
+      const found = summary.byKind.find((b) => b.kind === k.value);
+      return `${found?.count ?? 0} ${k.label.slice(0, 4)}`;
+    });
+    return entries.length > 0
+      ? entries.join(" · ")
+      : `${summary.longTermCount} 长期 · ${summary.shortTermCount} 短期`;
+  }, [config.kinds, summary.byKind, summary.longTermCount, summary.shortTermCount]);
+
+  // Ensure dialog selects preserve historical values even if removed from defaults
+  const kindOptions = useMemo(() => {
+    const list = config.kinds.map((k) => ({ value: k.value, label: k.label }));
+    if (kind && !list.some((o) => o.value === kind)) {
+      list.unshift({ value: kind, label: kind });
+    }
+    return list;
+  }, [config.kinds, kind]);
+
+  const statusOptions = useMemo(() => {
+    const list = config.statuses.map((s) => ({ value: s.value, label: s.label }));
+    if (status && !list.some((o) => o.value === status)) {
+      list.unshift({ value: status, label: status });
+    }
+    return list;
+  }, [config.statuses, status]);
+
+  const categoryOptions = useMemo(() => {
+    const list = config.categories.map((c) => ({ value: c, label: c }));
+    if (category && !list.some((o) => o.value === category)) {
+      list.unshift({ value: category, label: category });
+    }
+    return list;
+  }, [category, config.categories]);
 
   return (
     <div className="fade-up space-y-6">
       <header className="flex flex-col gap-4 border-b border-line pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="eyebrow">LIFE · ASSETS</p>
-          <h1 className="display mt-1.5 text-3xl leading-[1.1] sm:text-[2.5rem]">物品账户</h1>
+          <h1 className="display text-3xl leading-[1.1] sm:text-[2.5rem]">物品账户</h1>
           <p className="mt-2 text-sm text-muted">
-            追踪长期耐用品与短期消耗/订阅资产，自动核算转手回血净成本与日均持有成本。
+            追踪长期耐用品与短期消耗/订阅资产，支持自定义资产类型、分类与状态并核算日均持有成本。
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button type="button" onClick={openNew}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="outline" onClick={() => setSettingsOpen(true)}>
+            <Settings2 className="size-4" />
+            自定义设置
+          </Button>
+          <Button type="button" variant="accent" onClick={openNew}>
             <Plus className="size-4" />
             添加物品
           </Button>
@@ -266,7 +346,7 @@ export function AssetsWorkspace({
             {formatYuan(summary.activePurchaseCents)}
           </p>
           <p className="mt-1 text-xs text-muted tabular-nums">
-            在役/闲置 {summary.activeCount} 件 · 全部 {summary.totalCount} 件
+            在役 {summary.activeCount} 件 · 全部 {summary.totalCount} 件
           </p>
         </div>
 
@@ -287,14 +367,14 @@ export function AssetsWorkspace({
             <span className="ml-1 text-xs font-normal text-muted">/ 天</span>
           </p>
           <p className="mt-1 text-xs text-muted tabular-nums">
-            含退役/已转手合计 {formatYuan(summary.allDailyCostCents)} / 天
+            含离役合计 {formatYuan(summary.allDailyCostCents)} / 天
           </p>
         </div>
 
         <div className="surface-card rounded-2xl p-4">
-          <p className="text-xs font-medium text-muted">分类结构与质保提醒</p>
-          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-ink">
-            {summary.longTermCount} 长期 · {summary.shortTermCount} 短期
+          <p className="text-xs font-medium text-muted">结构分布与质保提醒</p>
+          <p className="mt-2 truncate font-mono text-xl font-semibold tabular-nums text-ink sm:text-2xl">
+            {kindHeadline}
           </p>
           <p className="mt-1 text-xs text-muted tabular-nums">
             {summary.expiringWarrantyCount > 0 ? (
@@ -319,7 +399,10 @@ export function AssetsWorkspace({
             {summary.byCategory.map((cat) => {
               const pct = Math.min(100, Math.round((cat.totalNetCostCents / maxCategoryNet) * 100));
               return (
-                <div key={cat.category} className="space-y-1.5 rounded-xl border border-line/70 bg-surface p-3">
+                <div
+                  key={cat.category}
+                  className="space-y-1.5 rounded-xl border border-line/70 bg-surface p-3"
+                >
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-medium text-ink">
                       {cat.category} <span className="text-muted">({cat.count})</span>
@@ -347,48 +430,93 @@ export function AssetsWorkspace({
       {/* Filter Toolbar */}
       <section className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <Tabs
-            variant="segmented"
-            size="sm"
-            value={kindFilter}
-            onValueChange={(v) => setKindFilter(v as "all" | AssetKind)}
-          >
-            <TabsList>
-              <TabsTrigger value="all">全部物品</TabsTrigger>
-              <TabsTrigger value="long_term">长期耐用品</TabsTrigger>
-              <TabsTrigger value="short_term">短期消耗/订阅</TabsTrigger>
-            </TabsList>
-          </Tabs>
-
-          <div className="flex flex-wrap items-center gap-1">
-            {(
-              [
-                { key: "all", label: "全部状态" },
-                { key: "in_use", label: "在役" },
-                { key: "idle", label: "闲置" },
-                { key: "retired", label: "退役" },
-                { key: "sold", label: "已出" },
-              ] as const
-            ).map((opt) => (
+          {config.kinds.length <= 3 ? (
+            <Tabs
+              variant="segmented"
+              size="sm"
+              value={kindFilter}
+              onValueChange={setKindFilter}
+            >
+              <TabsList>
+                <TabsTrigger value="all">全部物品</TabsTrigger>
+                {config.kinds.map((k) => (
+                  <TabsTrigger key={k.value} value={k.value}>
+                    {k.label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          ) : (
+            <div className="flex flex-wrap items-center gap-1">
               <button
-                key={opt.key}
                 type="button"
-                onClick={() => setStatusFilter(opt.key)}
+                onClick={() => setKindFilter("all")}
                 className={cn(
                   "h-8 rounded-lg border px-2.5 text-xs transition-colors",
-                  statusFilter === opt.key
-                    ? "border-[var(--accent)] bg-[var(--primitive-accent-surface)] font-medium text-[var(--accent)]"
+                  kindFilter === "all"
+                    ? "border-[var(--accent)] bg-[var(--primitive-info-surface)] font-medium text-[var(--accent)]"
                     : "border-line bg-surface text-muted hover:text-ink",
                 )}
               >
-                {opt.label}
+                全部类型
+              </button>
+              {config.kinds.map((k) => (
+                <button
+                  key={k.value}
+                  type="button"
+                  onClick={() => setKindFilter(k.value)}
+                  className={cn(
+                    "h-8 rounded-lg border px-2.5 text-xs transition-colors",
+                    kindFilter === k.value
+                      ? "border-[var(--accent)] bg-[var(--primitive-info-surface)] font-medium text-[var(--accent)]"
+                      : "border-line bg-surface text-muted hover:text-ink",
+                  )}
+                >
+                  {k.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setStatusFilter("all")}
+              className={cn(
+                "h-8 rounded-lg border px-2.5 text-xs transition-colors",
+                statusFilter === "all"
+                  ? "border-[var(--accent)] bg-[var(--primitive-info-surface)] font-medium text-[var(--accent)]"
+                  : "border-line bg-surface text-muted hover:text-ink",
+              )}
+            >
+              全部状态
+            </button>
+            {config.statuses.map((s) => (
+              <button
+                key={s.value}
+                type="button"
+                onClick={() => setStatusFilter(s.value)}
+                className={cn(
+                  "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors",
+                  statusFilter === s.value
+                    ? "border-[var(--accent)] bg-[var(--primitive-info-surface)] font-medium text-[var(--accent)]"
+                    : "border-line bg-surface text-muted hover:text-ink",
+                )}
+              >
+                <span
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    ASSET_STATUS_TONE_META[s.tone]?.dotClass ?? "bg-zinc-400",
+                  )}
+                />
+                {s.label}
               </button>
             ))}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[200px] flex-1 sm:w-56 sm:flex-none">
+          <div className="relative min-w-[180px] flex-1 sm:w-48 sm:flex-none">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted" />
             <Input
               value={query}
@@ -399,6 +527,17 @@ export function AssetsWorkspace({
           </div>
           <Select
             size="sm"
+            value={categoryFilter}
+            onValueChange={setCategoryFilter}
+            options={[
+              { value: "", label: "全部分类" },
+              ...allCategoriesInView.map((c) => ({ value: c, label: c })),
+            ]}
+            className="w-32"
+            aria-label="按分类筛选"
+          />
+          <Select
+            size="sm"
             value={sortBy}
             onValueChange={(v) => setSortBy(v as SortKey)}
             options={[
@@ -407,7 +546,7 @@ export function AssetsWorkspace({
               { value: "purchasePrice", label: "按购入价格" },
               { value: "holdingDays", label: "按持有天数" },
             ]}
-            className="w-36"
+            className="w-34"
           />
         </div>
       </section>
@@ -434,9 +573,8 @@ export function AssetsWorkspace({
       ) : (
         <section className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {filteredItems.map((item) => {
-            const statusMeta = ASSET_STATUS_META[item.status];
-            const kindMeta = ASSET_KIND_META[item.kind];
-            const isActive = item.status === "in_use" || item.status === "idle";
+            const statusMeta = resolveAssetStatusOption(item.status, config);
+            const kindLabel = resolveAssetKindLabel(item.kind, config);
             return (
               <article
                 key={item.id}
@@ -454,13 +592,8 @@ export function AssetsWorkspace({
                         >
                           {statusMeta.label}
                         </span>
-                        <span
-                          className={cn(
-                            "inline-flex items-center rounded-md border px-1.5 py-0.5 text-[11px]",
-                            kindMeta.toneClass,
-                          )}
-                        >
-                          {kindMeta.label}
+                        <span className="inline-flex items-center rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[11px] text-ink">
+                          {kindLabel}
                         </span>
                       </div>
                       <h3 className="mt-2 truncate text-base font-semibold text-ink">
@@ -492,9 +625,7 @@ export function AssetsWorkspace({
                     <div>
                       <p className="text-[11px] text-muted">回血 / 净成本</p>
                       <p className="mt-0.5 font-mono font-medium tabular-nums text-ink">
-                        {item.resalePriceCents !== null
-                          ? `${formatYuan(item.netCostCents)}`
-                          : formatYuan(item.netCostCents)}
+                        {formatYuan(item.netCostCents)}
                       </p>
                     </div>
                     <div>
@@ -533,7 +664,7 @@ export function AssetsWorkspace({
                 </div>
 
                 <div className="mt-4 flex items-center justify-end gap-1.5 border-t border-line/70 pt-3">
-                  {isActive ? (
+                  {statusMeta.countsAsActive ? (
                     <Button
                       type="button"
                       size="sm"
@@ -596,11 +727,8 @@ export function AssetsWorkspace({
                 <Label>资产类型</Label>
                 <Select
                   value={kind}
-                  onValueChange={(v) => setKind(v as AssetKind)}
-                  options={[
-                    { value: "long_term", label: "长期耐用品" },
-                    { value: "short_term", label: "短期消耗 / 订阅" },
-                  ]}
+                  onValueChange={setKind}
+                  options={kindOptions}
                 />
               </div>
 
@@ -608,22 +736,17 @@ export function AssetsWorkspace({
                 <Label>当前状态</Label>
                 <Select
                   value={status}
-                  onValueChange={(v) => setStatus(v as AssetStatus)}
-                  options={[
-                    { value: "in_use", label: "在役中" },
-                    { value: "idle", label: "闲置中" },
-                    { value: "retired", label: "已退役" },
-                    { value: "sold", label: "已转手" },
-                  ]}
+                  onValueChange={setStatus}
+                  options={statusOptions}
                 />
               </div>
 
               <div className="space-y-1.5">
                 <Label htmlFor="asset-category">分类</Label>
                 <Select
-                  value={ASSET_CATEGORIES.includes(category as (typeof ASSET_CATEGORIES)[number]) ? category : "其他"}
-                  onValueChange={(v) => setCategory(v)}
-                  options={ASSET_CATEGORIES.map((c) => ({ value: c, label: c }))}
+                  value={category}
+                  onValueChange={setCategory}
+                  options={categoryOptions}
                 />
               </div>
 
@@ -729,6 +852,34 @@ export function AssetsWorkspace({
           </form>
         </DialogContent>
       </Dialog>
+
+      <AssetSettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        bundle={configBundle}
+        onConfigUpdated={(nextBundle) => {
+          setConfigBundle(nextBundle);
+          if (
+            kindFilter !== "all" &&
+            !nextBundle.config.kinds.some((k) => k.value === kindFilter)
+          ) {
+            setKindFilter("all");
+          }
+          if (
+            statusFilter !== "all" &&
+            !nextBundle.config.statuses.some((s) => s.value === statusFilter)
+          ) {
+            setStatusFilter("all");
+          }
+          if (
+            categoryFilter &&
+            !nextBundle.config.categories.includes(categoryFilter)
+          ) {
+            setCategoryFilter("");
+          }
+          void refreshAssets(false);
+        }}
+      />
 
       <ConfirmDialog
         open={Boolean(deleting)}

@@ -307,7 +307,7 @@ export function TaskNotionModal({
             className="flex max-h-[88vh] flex-col"
           >
             {/* Top Utility Header */}
-            <div className="flex items-center justify-between border-b border-line px-6 py-3 pr-12">
+            <div className="flex min-h-[54px] items-center justify-between border-b border-line px-6 py-3 pr-14">
               <div className="flex items-center gap-2">
                 <Badge variant="outline" className="text-[11px]">
                   {mode === "create" ? "新建待办" : "待办详情"}

@@ -611,7 +611,10 @@ export const financeTxCreateSchema = z.object({
   note: z.string().max(1000).nullable().optional(),
   occurredOn: requiredDateStr,
   occurredAt: nullableIsoTimestamp,
-  source: z.enum(["manual", "wechat_csv", "alipay_csv"]).optional().default("manual"),
+  source: z
+    .enum(["manual", "wechat_csv", "alipay_csv", "wechat_xlsx", "alipay_xlsx"])
+    .optional()
+    .default("manual"),
 });
 
 export const financeTxUpdateSchema = z.object({
@@ -632,8 +635,112 @@ export const financeBudgetUpsertSchema = z.object({
   limitCents: z.number().int().min(0).max(1_000_000_000),
 });
 
-export const assetKindSchema = z.enum(["long_term", "short_term"]);
-export const assetStatusSchema = z.enum(["in_use", "idle", "retired", "sold"]);
+export const financeConfigActionSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("addAccount"),
+    name: z.string().trim().min(1, "账户名称不能为空").max(50),
+  }),
+  z.object({
+    action: z.literal("renameAccount"),
+    from: z.string().trim().min(1).max(60),
+    to: z.string().trim().min(1, "新账户名称不能为空").max(50),
+  }),
+  z.object({
+    action: z.literal("deleteAccount"),
+    name: z.string().trim().min(1).max(60),
+    migrateTo: z.string().trim().min(1, "请选择迁移目标账户").max(50),
+  }),
+  z.object({
+    action: z.literal("addCategory"),
+    txType: financeTxTypeSchema,
+    name: z.string().trim().min(1, "分类名称不能为空").max(40),
+  }),
+  z.object({
+    action: z.literal("renameCategory"),
+    txType: financeTxTypeSchema,
+    from: z.string().trim().min(1).max(60),
+    to: z.string().trim().min(1, "新分类名称不能为空").max(40),
+  }),
+  z.object({
+    action: z.literal("deleteCategory"),
+    txType: financeTxTypeSchema,
+    name: z.string().trim().min(1).max(60),
+    migrateTo: z.string().trim().min(1, "请选择迁移目标分类").max(40),
+  }),
+  z.object({
+    action: z.literal("deleteMappingRule"),
+    kind: z.enum(["category", "account"]),
+    rawKey: z.string().trim().min(1).max(80),
+    txType: financeTxTypeSchema.optional(),
+  }),
+]);
+
+export type FinanceConfigAction = z.infer<typeof financeConfigActionSchema>;
+
+export const assetKindSchema = z.string().trim().min(1, "资产类型不能为空").max(40);
+export const assetStatusSchema = z.string().trim().min(1, "当前状态不能为空").max(40);
+export const assetStatusToneSchema = z.enum([
+  "green",
+  "orange",
+  "blue",
+  "purple",
+  "red",
+  "gray",
+]);
+
+export const assetConfigActionSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("addKind"),
+    label: z.string().trim().min(1, "类型名称不能为空").max(40),
+  }),
+  z.object({
+    action: z.literal("renameKind"),
+    value: z.string().trim().min(1).max(40),
+    label: z.string().trim().min(1, "新类型名称不能为空").max(40),
+  }),
+  z.object({
+    action: z.literal("deleteKind"),
+    value: z.string().trim().min(1).max(40),
+    migrateTo: z.string().trim().min(1, "请选择迁移目标类型").max(40),
+  }),
+  z.object({
+    action: z.literal("addCategory"),
+    name: z.string().trim().min(1, "分类名称不能为空").max(40),
+  }),
+  z.object({
+    action: z.literal("renameCategory"),
+    from: z.string().trim().min(1).max(60),
+    to: z.string().trim().min(1, "新分类名称不能为空").max(40),
+  }),
+  z.object({
+    action: z.literal("deleteCategory"),
+    name: z.string().trim().min(1).max(60),
+    migrateTo: z.string().trim().min(1, "请选择迁移目标分类").max(40),
+  }),
+  z.object({
+    action: z.literal("addStatus"),
+    label: z.string().trim().min(1, "状态名称不能为空").max(40),
+    tone: assetStatusToneSchema.optional().default("green"),
+    countsAsActive: z.boolean().optional().default(true),
+  }),
+  z.object({
+    action: z.literal("updateStatus"),
+    value: z.string().trim().min(1).max(40),
+    label: z.string().trim().min(1, "状态名称不能为空").max(40),
+    tone: assetStatusToneSchema,
+    countsAsActive: z.boolean(),
+  }),
+  z.object({
+    action: z.literal("deleteStatus"),
+    value: z.string().trim().min(1).max(40),
+    migrateTo: z.string().trim().min(1, "请选择迁移目标状态").max(40),
+  }),
+  z.object({
+    action: z.literal("resetDefaults"),
+  }),
+]);
+
+export type AssetConfigAction = z.infer<typeof assetConfigActionSchema>;
 
 export const assetCreateSchema = z
   .object({
@@ -749,6 +856,12 @@ export const shopRewardUpdateSchema = z.object({
   costCoins: z.number().int().min(1).max(1_000_000).optional(),
   stock: z.number().int().min(0).max(100000).nullable().optional(),
   archived: z.boolean().optional(),
+});
+
+export const focusCoinConfigPatchSchema = z.object({
+  coinsPerMinute: z.number().int().min(1).max(100).optional(),
+  minMinutesForCoins: z.number().int().min(1).max(480).optional(),
+  abortedCoinRatioPercent: z.number().int().min(0).max(100).optional(),
 });
 
 export const coinAdjustSchema = z.object({

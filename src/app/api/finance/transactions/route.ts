@@ -8,14 +8,25 @@ export async function GET(request: Request) {
   try {
     const url = new URL(request.url);
     const month = url.searchParams.get("month") || undefined;
+    const startDate = url.searchParams.get("startDate") || undefined;
+    const endDate = url.searchParams.get("endDate") || undefined;
     const txTypeRaw = url.searchParams.get("txType");
     const txType = financeTxTypeSchema.safeParse(txTypeRaw).success
       ? (txTypeRaw as FinanceTxType)
       : undefined;
     const category = url.searchParams.get("category") || undefined;
+    const accountName = url.searchParams.get("accountName") || undefined;
     const q = url.searchParams.get("q") || undefined;
 
-    const rows = await listFinanceTransactions({ month, txType, category, q });
+    const rows = await listFinanceTransactions({
+      month,
+      startDate,
+      endDate,
+      txType,
+      category,
+      accountName,
+      q,
+    });
     return ok(rows, { total: rows.length });
   } catch (error) {
     return handleRouteError(error);

@@ -1,4 +1,5 @@
 import type { MediaType } from "@/db/schema";
+import type { CalendarWeekStart } from "@/lib/task-calendar-prefs";
 
 export type LifeCalendarCategory =
   | "archive"
@@ -51,6 +52,14 @@ export interface LifeCalendarEvent {
   mediaType?: MediaType | null;
   accentColor: string;
   sortKey: number;
+  dedupeKey?: string | null;
+  itemTitle?: string | null;
+  logKind?: string | null;
+  progressTo?: number | null;
+}
+
+export interface LifeCalendarCellEvent extends LifeCalendarEvent {
+  mergedCount: number;
 }
 
 export interface LifeCalendarMonthPayload {
@@ -84,9 +93,12 @@ function formatUtcYmd(ms: number): string {
 }
 
 /**
- * Compute a Monday-first 6-week (42-day) grid spanning the target `YYYY-MM` month.
+ * Compute a Monday- or Sunday-first 6-week (42-day) grid spanning the target `YYYY-MM` month.
  */
-export function monthRangeForCalendar(monthKey: string): {
+export function monthRangeForCalendar(
+  monthKey: string,
+  weekStart: CalendarWeekStart = "monday",
+): {
   monthStart: string;
   monthEnd: string;
   gridStart: string;
@@ -101,7 +113,8 @@ export function monthRangeForCalendar(monthKey: string): {
   const monthStart = formatUtcYmd(firstMs);
   const monthEnd = formatUtcYmd(lastDayDate.getTime());
 
-  const firstWeekday = (new Date(firstMs).getUTCDay() + 6) % 7; // Monday = 0 .. Sunday = 6
+  const utcDay = new Date(firstMs).getUTCDay(); // Sunday = 0 .. Saturday = 6
+  const firstWeekday = weekStart === "sunday" ? utcDay : (utcDay + 6) % 7;
   const gridStartMs = firstMs - firstWeekday * 86_400_000;
 
   const days: Array<{ ymd: string; inMonth: boolean; dayNum: number }> = [];
@@ -122,4 +135,82 @@ export function monthRangeForCalendar(monthKey: string): {
     gridEnd: days[41]!.ymd,
     days,
   };
+}
+
+/**
+ * Collapse multiple same-day events for the same archive entry into a single calendar cell item
+ * while preserving full details for the day inspection drawer.
+ */
+export function collapseDayCellEvents(
+  dayEvents: LifeCalendarEvent[],
+): LifeCalendarCellEvent[] {
+  const archiveGroups = new Map<string, LifeCalendarEvent[]>();
+  for (const ev of dayEvents) {
+    if (ev.category !== "archive") continue;
+    const key = ev.dedupeKey || ev.href;
+    const group = archiveGroups.get(key);
+    if (group) group.push(ev);
+    else archiveGroups.set(key, [ev]);
+  }
+
+  const seenArchiveKeys = new Set<string>();
+  const result: LifeCalendarCellEvent[] = [];
+
+  for (const ev of dayEvents) {
+    if (ev.category !== "archive") {
+      result.push({ ...ev, mergedCount: 1 });
+      continue;
+    }
+
+    const key = ev.dedupeKey || ev.href;
+    if (seenArchiveKeys.has(key)) continue;
+    seenArchiveKeys.add(key);
+
+    const group = archiveGroups.get(key)!;
+    if (group.length === 1) {
+      result.push({ ...ev, mergedCount: 1 });
+      continue;
+    }
+
+    const itemTitle =
+      group.find((g) => g.itemTitle?.trim())?.itemTitle?.trim() || ev.title;
+    const coverUrl = group.find((g) => g.coverUrl)?.coverUrl ?? ev.coverUrl;
+    const mediaType = group.find((g) => g.mediaType)?.mediaType ?? ev.mediaType;
+
+    const episodes = group
+      .filter((g) => g.logKind === "episode_watch" && typeof g.progressTo === "number")
+      .map((g) => g.progressTo as number);
+    const pages = group
+      .filter((g) => g.logKind === "read_session" && typeof g.progressTo === "number")
+      .map((g) => g.progressTo as number);
+    const hasReview = group.some((g) => g.id.startsWith("archive-review-"));
+
+    let badge: string;
+    if (episodes.length > 0) {
+      const minEp = Math.min(...episodes);
+      const maxEp = Math.max(...episodes);
+      badge =
+        minEp < maxEp
+          ? `第 ${minEp}~${maxEp} 集`
+          : `第 ${minEp} 集 · ×${group.length}`;
+    } else if (pages.length > 0) {
+      const maxPage = Math.max(...pages);
+      badge = `读至 ${maxPage} 页 · ×${group.length}`;
+    } else if (hasReview) {
+      badge = `×${group.length} · 含长评`;
+    } else {
+      badge = `×${group.length}`;
+    }
+
+    result.push({
+      ...ev,
+      title: itemTitle,
+      badge,
+      coverUrl,
+      mediaType,
+      mergedCount: group.length,
+    });
+  }
+
+  return result;
 }

@@ -779,8 +779,8 @@ export const assets = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
-    kind: assetKindEnum("kind").notNull().default("long_term"),
-    status: assetStatusEnum("status").notNull().default("in_use"),
+    kind: text("kind").notNull().default("long_term"),
+    status: text("status").notNull().default("in_use"),
     category: text("category").notNull().default("数码硬件"),
     brand: text("brand"),
     purchasePriceCents: integer("purchase_price_cents").notNull(),
@@ -953,6 +953,6 @@ export type FocusSession = typeof focusSessions.$inferSelect;
 export type ShopReward = typeof shopRewards.$inferSelect;
 export type CoinLedgerEntry = typeof coinLedger.$inferSelect;
 export type FinanceTxType = (typeof financeTxTypeEnum.enumValues)[number];
-export type AssetKind = (typeof assetKindEnum.enumValues)[number];
-export type AssetStatus = (typeof assetStatusEnum.enumValues)[number];
+export type AssetKind = string;
+export type AssetStatus = string;
 export type FocusSessionStatus = (typeof focusSessionStatusEnum.enumValues)[number];

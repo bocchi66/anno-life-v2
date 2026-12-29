@@ -62,8 +62,7 @@ export default async function StatsPage({
     <div data-section="stats" className="fade-up space-y-12">
       <header className="flex flex-col gap-4 border-b border-line pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="eyebrow">STATISTICS</p>
-          <h1 className="display mt-1.5 text-4xl leading-[1.08] sm:text-[2.75rem]">{year}</h1>
+          <h1 className="display text-4xl leading-[1.08] sm:text-[2.75rem]">{year}</h1>
           <p className="mt-2.5 text-[15px] text-muted">
             这一年，你完成了 {totalCompleted} 个作品，记录了 {overview.logCount} 次活动。
           </p>
@@ -141,10 +140,7 @@ export default async function StatsPage({
       <section className="grid gap-8 lg:grid-cols-[1.4fr_1fr]">
         <div className="rounded-2xl border border-line bg-surface/40 p-5">
           <div className="mb-4 flex items-end justify-between">
-            <div>
-              <p className="eyebrow">GAMES</p>
-              <h2 className="display mt-1 text-2xl sm:text-[1.625rem]">游玩时长 Top 10</h2>
-            </div>
+            <h2 className="display text-2xl sm:text-[1.625rem]">游玩时长 Top 10</h2>
             <div className="text-right">
               <p className="text-xs text-muted">通关率</p>
               <p className="display text-2xl tabular-nums">{games.completionRate}%</p>
@@ -205,8 +201,7 @@ export default async function StatsPage({
         </div>
 
         <div className="rounded-2xl border border-line bg-surface/40 p-5">
-          <p className="eyebrow">READING</p>
-          <h2 className="display mt-1 text-2xl sm:text-[1.625rem]">阅读专题</h2>
+          <h2 className="display text-2xl sm:text-[1.625rem]">阅读专题</h2>
           <div className="mt-6 flex items-center gap-6">
             <RingProgress value={reading.progress} size={92} stroke={5}>
               <span className="display text-lg">{reading.completed}</span>
@@ -261,10 +256,7 @@ export default async function StatsPage({
 
       <section className="rounded-2xl border border-line bg-surface/40 p-5">
         <div className="mb-4 flex items-end justify-between">
-          <div>
-            <p className="eyebrow">CALENDAR</p>
-            <h2 className="display mt-1 text-2xl sm:text-[1.625rem]">活动热力图</h2>
-          </div>
+          <h2 className="display text-2xl sm:text-[1.625rem]">活动热力图</h2>
           <span className="font-mono text-xs text-muted">
             {heatmap.length} 天有记录 · {overview.logCount} 次
           </span>
@@ -274,10 +266,7 @@ export default async function StatsPage({
 
       <section>
         <div className="flex items-end justify-between">
-          <div>
-            <p className="eyebrow">TOP RATED</p>
-            <h2 className="display mt-1 text-2xl sm:text-[1.625rem]">年度高分</h2>
-          </div>
+          <h2 className="display text-2xl sm:text-[1.625rem]">年度高分</h2>
           <span className="text-xs text-muted">按我的评分排序</span>
         </div>
         {top.length ? (
@@ -310,7 +299,7 @@ export default async function StatsPage({
 
       {countries.length ? (
         <section className="border-t border-line pt-6">
-          <p className="eyebrow">ORIGIN</p>
+          <h2 className="display text-xl">国家 / 地区分布</h2>
           <div className="mt-3 flex flex-wrap gap-2">
             {countries.map((country) => (
               <span

@@ -1,5 +1,11 @@
 import type { AssetKind, AssetStatus } from "@/db/schema";
-import type { AssetsSummary, AssetWithMetrics } from "@/lib/assets";
+import {
+  ASSET_STATUS_TONE_META,
+  DEFAULT_ASSET_CATEGORIES,
+  DEFAULT_ASSET_KINDS,
+  DEFAULT_ASSET_STATUSES,
+} from "@/lib/asset-config";
+import type { AssetConfigBundle, AssetsSummary, AssetWithMetrics } from "@/lib/assets";
 import { toDateOnly } from "@/lib/utils";
 
 export interface AssetItem {
@@ -25,6 +31,8 @@ export interface AssetItem {
 }
 
 export type AssetsSummaryData = AssetsSummary;
+export type { AssetConfigBundle };
+export { ASSET_STATUS_TONE_META };
 
 export function serializeAsset(row: AssetWithMetrics): AssetItem {
   return {
@@ -59,47 +67,23 @@ export function formatYuan(cents: number): string {
   return cents < 0 ? `-¥${formatted}` : `¥${formatted}`;
 }
 
-export const ASSET_KIND_META: Record<AssetKind, { label: string; toneClass: string }> = {
-  long_term: {
-    label: "长期耐用品",
+export const ASSET_KIND_META: Record<string, { label: string; toneClass: string }> = {
+  [DEFAULT_ASSET_KINDS[0]!.value]: {
+    label: DEFAULT_ASSET_KINDS[0]!.label,
     toneClass: "border-line bg-surface-2 text-ink",
   },
-  short_term: {
-    label: "短期消耗/订阅",
+  [DEFAULT_ASSET_KINDS[1]!.value]: {
+    label: DEFAULT_ASSET_KINDS[1]!.label,
     toneClass: "border-line bg-surface text-muted",
   },
 };
 
-export const ASSET_STATUS_META: Record<AssetStatus, { label: string; toneClass: string }> = {
-  in_use: {
-    label: "在役中",
-    toneClass:
-      "border-[var(--primitive-success-border)] bg-[var(--primitive-success-surface)] text-[var(--primitive-success)]",
-  },
-  idle: {
-    label: "闲置中",
-    toneClass:
-      "border-[var(--primitive-warning-border)] bg-[var(--primitive-warning-surface)] text-[var(--apple-orange)]",
-  },
-  retired: {
-    label: "已退役",
-    toneClass: "border-line bg-surface-2 text-muted",
-  },
-  sold: {
-    label: "已转手",
-    toneClass:
-      "border-[var(--primitive-accent-border)] bg-[var(--primitive-accent-surface)] text-[var(--accent)]",
-  },
-};
+export const ASSET_STATUS_META: Record<string, { label: string; toneClass: string }> =
+  Object.fromEntries(
+    DEFAULT_ASSET_STATUSES.map((s) => [
+      s.value,
+      { label: s.label, toneClass: ASSET_STATUS_TONE_META[s.tone].toneClass },
+    ]),
+  );
 
-export const ASSET_CATEGORIES = [
-  "数码硬件",
-  "外设配件",
-  "家用电器",
-  "家具家居",
-  "摄影器材",
-  "户外运动",
-  "软件订阅",
-  "日常消耗",
-  "其他",
-] as const;
+export const ASSET_CATEGORIES = DEFAULT_ASSET_CATEGORIES;

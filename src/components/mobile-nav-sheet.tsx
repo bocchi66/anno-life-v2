@@ -20,6 +20,7 @@ export function MobileNavSheet({
   growthLinks,
   lifeLinks,
   insightLinks,
+  onNavigate,
   onLogout,
 }: {
   open: boolean;
@@ -29,8 +30,13 @@ export function MobileNavSheet({
   growthLinks: readonly NavLinkItem[];
   lifeLinks: readonly NavLinkItem[];
   insightLinks: readonly NavLinkItem[];
+  onNavigate?: (href: string) => void;
   onLogout: () => void;
 }) {
+  function navigate(href: string) {
+    onNavigate?.(href);
+    onOpenChange(false);
+  }
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right">
@@ -44,7 +50,8 @@ export function MobileNavSheet({
               <Link
                 key={item.href}
                 href={item.href}
-                onClick={() => onOpenChange(false)}
+                prefetch={false}
+                onClick={() => navigate(item.href)}
                 className={cn(
                   "flex min-h-[44px] items-center gap-3 rounded-lg px-2.5 text-sm",
                   isActive(item.href) ? "bg-surface-2 font-medium text-ink" : "text-ink-soft hover:bg-surface-2/60",
@@ -64,7 +71,8 @@ export function MobileNavSheet({
                 <Link
                   key={item.href}
                   href={item.href}
-                  onClick={() => onOpenChange(false)}
+                  prefetch={false}
+                  onClick={() => navigate(item.href)}
                   className={cn(
                     "flex min-h-[44px] items-center gap-3 rounded-lg px-2.5 text-sm",
                     isActive(item.href) ? "bg-surface-2 font-medium text-ink" : "text-ink-soft hover:bg-surface-2/60",
@@ -84,7 +92,8 @@ export function MobileNavSheet({
                 <Link
                   key={item.href}
                   href={item.href}
-                  onClick={() => onOpenChange(false)}
+                  prefetch={false}
+                  onClick={() => navigate(item.href)}
                   className={cn(
                     "flex min-h-[44px] items-center gap-3 rounded-lg px-2.5 text-sm",
                     isActive(item.href) ? "bg-surface-2 font-medium text-ink" : "text-ink-soft hover:bg-surface-2/60",
@@ -105,7 +114,8 @@ export function MobileNavSheet({
                 <Link
                   key={item.href}
                   href={item.href}
-                  onClick={() => onOpenChange(false)}
+                  prefetch={false}
+                  onClick={() => navigate(item.href)}
                   className={cn(
                     "flex min-h-[44px] items-center gap-3 rounded-lg px-2.5 text-sm",
                     isActive(item.href) ? "bg-surface-2 font-medium text-ink" : "text-ink-soft hover:bg-surface-2/60",
@@ -121,7 +131,8 @@ export function MobileNavSheet({
           <div className="space-y-1 border-t border-line pt-4">
             <Link
               href="/settings"
-              onClick={() => onOpenChange(false)}
+              prefetch={false}
+              onClick={() => navigate("/settings")}
               className="flex min-h-[44px] items-center gap-3 rounded-lg px-2.5 text-sm text-ink-soft hover:bg-surface-2/60"
             >
               <Settings className="size-4" />

@@ -22,6 +22,7 @@ export default async function FocusPage() {
       initialRewards={overview.rewards.map(serializeShopReward)}
       initialLedger={overview.ledger.map(serializeCoinLedgerEntry)}
       initialSummary={overview.summary}
+      initialConfig={overview.config}
       tasks={overview.tasks}
       projects={overview.projects}
     />

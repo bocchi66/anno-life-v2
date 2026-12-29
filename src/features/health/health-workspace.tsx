@@ -432,8 +432,7 @@ export function HealthWorkspace({
     <div className="fade-up space-y-6">
       <header className="flex flex-col gap-4 border-b border-line pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="eyebrow">LIFE · WELLNESS</p>
-          <h1 className="display mt-1.5 text-3xl leading-[1.1] sm:text-[2.5rem]">健康账户</h1>
+          <h1 className="display text-3xl leading-[1.1] sm:text-[2.5rem]">健康账户</h1>
           <p className="mt-2 text-sm text-muted">
             记录每日体重、睡眠、步数与身体指标趋势，维护个人运动动作库并记录训练日志。
           </p>

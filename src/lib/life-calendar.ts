@@ -10,6 +10,7 @@ import {
   type LifeCalendarMonthPayload,
 } from "@/features/calendar/types";
 import { TYPE_META, entryDetailHref, sectionOf } from "@/lib/media";
+import { getOrLoadPageSnapshot } from "@/lib/perf-cache";
 import { toDateOnly } from "@/lib/utils";
 
 const APP_TZ = process.env.TZ?.trim() || "Asia/Shanghai";
@@ -100,11 +101,24 @@ export async function getLifeCalendarMonth(
   const db = dbOverride ?? (await getDb());
   const month = rawMonth && isValidMonthKey(rawMonth) ? rawMonth : currentMonthKeyInTz();
   const todayYmd = currentYmdInTz();
-  const { gridStart, gridEnd } = monthRangeForCalendar(month);
+
+  const load = async (): Promise<LifeCalendarMonthPayload> => {
+    const mondayGrid = monthRangeForCalendar(month, "monday");
+  const sundayGrid = monthRangeForCalendar(month, "sunday");
+  const gridStart = mondayGrid.gridStart;
+  const gridEnd = mondayGrid.gridEnd;
+  const queryGridStart =
+    mondayGrid.gridStart < sundayGrid.gridStart
+      ? mondayGrid.gridStart
+      : sundayGrid.gridStart;
+  const queryGridEnd =
+    mondayGrid.gridEnd > sundayGrid.gridEnd
+      ? mondayGrid.gridEnd
+      : sundayGrid.gridEnd;
 
   // Pad ±1 day on UTC range so timezone conversion stays exact on month/grid edges.
-  const queryFrom = new Date(Date.parse(`${gridStart}T00:00:00Z`) - 86_400_000);
-  const queryTo = new Date(Date.parse(`${gridEnd}T23:59:59.999Z`) + 86_400_000);
+  const queryFrom = new Date(Date.parse(`${queryGridStart}T00:00:00Z`) - 86_400_000);
+  const queryTo = new Date(Date.parse(`${queryGridEnd}T23:59:59.999Z`) + 86_400_000);
 
   const [
     logRows,
@@ -156,12 +170,12 @@ export async function getLifeCalendarMonth(
       .where(
         or(
           and(
-            gte(schema.entries.startedAt, gridStart),
-            lte(schema.entries.startedAt, gridEnd),
+            gte(schema.entries.startedAt, queryGridStart),
+            lte(schema.entries.startedAt, queryGridEnd),
           ),
           and(
-            gte(schema.entries.finishedAt, gridStart),
-            lte(schema.entries.finishedAt, gridEnd),
+            gte(schema.entries.finishedAt, queryGridStart),
+            lte(schema.entries.finishedAt, queryGridEnd),
           ),
         ),
       ),
@@ -178,8 +192,8 @@ export async function getLifeCalendarMonth(
           ),
           and(
             inArray(schema.tasks.status, ["todo", "in_progress"]),
-            gte(schema.tasks.dueDate, gridStart),
-            lte(schema.tasks.dueDate, gridEnd),
+            gte(schema.tasks.dueDate, queryGridStart),
+            lte(schema.tasks.dueDate, queryGridEnd),
           ),
         ),
       ),
@@ -213,7 +227,12 @@ export async function getLifeCalendarMonth(
       })
       .from(schema.habitLogs)
       .innerJoin(schema.habits, eq(schema.habits.id, schema.habitLogs.habitId))
-      .where(and(gte(schema.habitLogs.logDate, gridStart), lte(schema.habitLogs.logDate, gridEnd))),
+      .where(
+        and(
+          gte(schema.habitLogs.logDate, queryGridStart),
+          lte(schema.habitLogs.logDate, queryGridEnd),
+        ),
+      ),
 
     db
       .select()
@@ -230,8 +249,8 @@ export async function getLifeCalendarMonth(
       .from(schema.financeTransactions)
       .where(
         and(
-          gte(schema.financeTransactions.occurredOn, gridStart),
-          lte(schema.financeTransactions.occurredOn, gridEnd),
+          gte(schema.financeTransactions.occurredOn, queryGridStart),
+          lte(schema.financeTransactions.occurredOn, queryGridEnd),
         ),
       ),
 
@@ -240,8 +259,8 @@ export async function getLifeCalendarMonth(
       .from(schema.assets)
       .where(
         and(
-          gte(schema.assets.purchaseDate, gridStart),
-          lte(schema.assets.purchaseDate, gridEnd),
+          gte(schema.assets.purchaseDate, queryGridStart),
+          lte(schema.assets.purchaseDate, queryGridEnd),
         ),
       ),
 
@@ -250,8 +269,8 @@ export async function getLifeCalendarMonth(
       .from(schema.bodyMetrics)
       .where(
         and(
-          gte(schema.bodyMetrics.recordedOn, gridStart),
-          lte(schema.bodyMetrics.recordedOn, gridEnd),
+          gte(schema.bodyMetrics.recordedOn, queryGridStart),
+          lte(schema.bodyMetrics.recordedOn, queryGridEnd),
         ),
       ),
 
@@ -260,8 +279,8 @@ export async function getLifeCalendarMonth(
       .from(schema.workoutLogs)
       .where(
         and(
-          gte(schema.workoutLogs.workoutDate, gridStart),
-          lte(schema.workoutLogs.workoutDate, gridEnd),
+          gte(schema.workoutLogs.workoutDate, queryGridStart),
+          lte(schema.workoutLogs.workoutDate, queryGridEnd),
         ),
       ),
 
@@ -291,7 +310,7 @@ export async function getLifeCalendarMonth(
   const loggedEntryDates = new Set<string>();
 
   const colorOf = (cat: LifeCalendarCategory) => LIFE_CALENDAR_CATEGORY_MAP[cat].color;
-  const inGrid = (ymd: string) => ymd >= gridStart && ymd <= gridEnd;
+  const inGrid = (ymd: string) => ymd >= queryGridStart && ymd <= queryGridEnd;
 
   // 1. Archive logs
   for (const { log, entry, item } of logRows) {
@@ -325,11 +344,15 @@ export async function getLifeCalendarMonth(
       mediaType: item.type,
       accentColor: colorOf("archive"),
       sortKey: dt.sortKey,
+      dedupeKey: `archive:${entry.id}`,
+      itemTitle: item.title,
+      logKind: log.kind,
+      progressTo: log.progressTo ?? null,
     });
   }
 
   // 1b. Archive long reviews
-  for (const { review, item } of reviewRows) {
+  for (const { review, entry, item } of reviewRows) {
     const dt = formatInTz(review.createdAt);
     if (!dt || !inGrid(dt.ymd)) continue;
     const section = sectionOf(item.type);
@@ -347,6 +370,10 @@ export async function getLifeCalendarMonth(
       mediaType: item.type,
       accentColor: colorOf("archive"),
       sortKey: dt.sortKey,
+      dedupeKey: `archive:${entry.id}`,
+      itemTitle: item.title,
+      logKind: "review",
+      progressTo: null,
     });
   }
 
@@ -367,8 +394,13 @@ export async function getLifeCalendarMonth(
         badge: section.key === "games" ? "开玩" : section.key === "books" ? "开读" : "开看",
         href: entryDetailHref(section.key, item.id),
         coverUrl: item.coverUrl,
+        mediaType: item.type,
         accentColor: colorOf("archive"),
         sortKey: 24 * 60 + 10,
+        dedupeKey: `archive:${entry.id}`,
+        itemTitle: item.title,
+        logKind: "milestone_start",
+        progressTo: null,
       });
     }
 
@@ -383,8 +415,13 @@ export async function getLifeCalendarMonth(
         badge: section.key === "games" ? "通关" : section.key === "books" ? "读完" : "看完",
         href: entryDetailHref(section.key, item.id),
         coverUrl: item.coverUrl,
+        mediaType: item.type,
         accentColor: colorOf("archive"),
         sortKey: 24 * 60 + 11,
+        dedupeKey: `archive:${entry.id}`,
+        itemTitle: item.title,
+        logKind: "milestone_finish",
+        progressTo: null,
       });
     }
   }
@@ -633,14 +670,20 @@ export async function getLifeCalendarMonth(
     totalEvents += 1;
   }
 
-  return {
-    month,
-    todayYmd,
-    gridStart,
-    gridEnd,
-    events,
-    countsByCategory,
-    activeDaysCount: activeDays.size,
-    totalEvents,
+    return {
+      month,
+      todayYmd,
+      gridStart,
+      gridEnd,
+      events,
+      countsByCategory,
+      activeDaysCount: activeDays.size,
+      totalEvents,
+    };
   };
+
+  if (!dbOverride) {
+    return getOrLoadPageSnapshot(db, `life-calendar:${month}:${todayYmd}`, 30_000, load, true);
+  }
+  return load();
 }

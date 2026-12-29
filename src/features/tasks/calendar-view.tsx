@@ -3,8 +3,16 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Plus, Repeat } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import type { ComponentProps } from "react";
+import {
+  DEFAULT_TASK_CALENDAR_PREFS,
+  deriveCalendarMetrics,
+  type CalendarColorBy,
+  type TaskCalendarPrefs,
+} from "@/lib/task-calendar-prefs";
 import { DEFAULT_TASK_CATEGORIES, resolveTagStyle, type TaskCategoryOption } from "@/lib/task-categories";
 import { cn, todayISO, toDateOnly } from "@/lib/utils";
+import { CalendarPrefsPopover } from "./calendar-prefs-popover";
 import {
   PRIORITY_META,
   addDaysYmd,
@@ -14,20 +22,37 @@ import {
   getTaskDateSpan,
   monthGridDays,
   packWeekTaskLanes,
-  startOfWeekMonday,
+  startOfWeek,
   type CalendarZoom,
   type PlacedWeekTask,
   type TaskItem,
 } from "./types";
 
-const WEEKDAYS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+const WEEKDAYS_MONDAY = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+const WEEKDAYS_SUNDAY = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 const HOURS = Array.from({ length: 18 }, (_, i) => i + 6); // 06:00 - 23:00
-const MAX_MONTH_LANES = 4;
 const MONTH_HEADER_OFFSET = 44;
-const BAR_HEIGHT = 30;
-const BAR_ROW_GAP = 6;
-const LANE_PITCH = BAR_HEIGHT + BAR_ROW_GAP;
-const MONTH_BASE_MIN_HEIGHT = 168;
+
+function resolveCalendarBarClass(
+  task: TaskItem,
+  categories: TaskCategoryOption[],
+  colorBy: CalendarColorBy,
+): string {
+  if (task.status === "done") {
+    return "border-line bg-surface-2/85 text-muted line-through";
+  }
+
+  if (colorBy === "category" && task.tags.length > 0) {
+    return resolveTagStyle(task.tags[0]!, categories).pillClass;
+  }
+
+  return PRIORITY_META[task.priority].pillClass;
+}
+
+function isWeekendYmd(ymd: string): boolean {
+  const day = new Date(`${ymd}T12:00:00`).getDay();
+  return day === 0 || day === 6;
+}
 
 interface ResizeState {
   taskId: string;
@@ -48,6 +73,10 @@ function getTaskHour(task: TaskItem): number | null {
 export function CalendarView({
   tasks,
   categories = DEFAULT_TASK_CATEGORIES,
+  prefs = DEFAULT_TASK_CALENDAR_PREFS,
+  prefsSaveState = "idle",
+  onChangePrefs,
+  onResetPrefs,
   onSelectTask,
   onToggleDone,
   onContextMenuTask,
@@ -57,6 +86,10 @@ export function CalendarView({
 }: {
   tasks: TaskItem[];
   categories?: TaskCategoryOption[];
+  prefs?: TaskCalendarPrefs;
+  prefsSaveState?: "idle" | "saving" | "saved";
+  onChangePrefs?: (patch: Partial<TaskCalendarPrefs>) => void;
+  onResetPrefs?: () => void;
   onSelectTask: (task: TaskItem) => void;
   onToggleDone: (task: TaskItem) => void;
   onContextMenuTask?: (event: React.MouseEvent, task: TaskItem) => void;
@@ -69,6 +102,11 @@ export function CalendarView({
   ) => void;
   onUpdateDateRange: (taskId: string, startDate: string, dueDate: string) => void;
 }) {
+  const metrics = useMemo(
+    () => deriveCalendarMetrics(prefs.cellMinHeight, prefs.barFontSize),
+    [prefs.barFontSize, prefs.cellMinHeight],
+  );
+  const weekdays = prefs.weekStart === "sunday" ? WEEKDAYS_SUNDAY : WEEKDAYS_MONDAY;
   const today = todayISO();
   const [zoom, setZoom] = useState<CalendarZoom>("month");
   const [anchorYmd, setAnchorYmd] = useState(today);
@@ -208,8 +246,8 @@ export function CalendarView({
   }, [anchorYmd]);
 
   const monthCells = useMemo(
-    () => monthGridDays(anchorYear, anchorMonth),
-    [anchorYear, anchorMonth],
+    () => monthGridDays(anchorYear, anchorMonth, prefs.weekStart),
+    [anchorYear, anchorMonth, prefs.weekStart],
   );
 
   const monthWeeks = useMemo(
@@ -219,9 +257,9 @@ export function CalendarView({
 
   const visibleDays = useMemo(() => {
     if (zoom === "day") return [anchorYmd];
-    const start = startOfWeekMonday(anchorYmd);
+    const start = startOfWeek(anchorYmd, prefs.weekStart);
     return Array.from({ length: 7 }, (_, i) => addDaysYmd(start, i));
-  }, [anchorYmd, zoom]);
+  }, [anchorYmd, prefs.weekStart, zoom]);
 
   const headerTitle = useMemo(() => {
     if (zoom === "month") return `${anchorYear} 年 ${anchorMonth + 1} 月`;
@@ -314,11 +352,11 @@ export function CalendarView({
       const weekKey = weekDays[0] ?? String(weekIdx);
       const placed = packWeekTaskLanes(effectiveTasks, weekDays);
       const totalLaneCount = placed.reduce((max, item) => Math.max(max, item.lane + 1), 0);
-      const hasOverflow = totalLaneCount > MAX_MONTH_LANES;
+      const hasOverflow = totalLaneCount > metrics.maxMonthLanes;
       const overflowByCol = Array.from({ length: 7 }, (_, col) =>
         placed.filter(
           (item) =>
-            item.lane >= MAX_MONTH_LANES &&
+            item.lane >= metrics.maxMonthLanes &&
             col >= item.colStart &&
             col < item.colStart + item.colSpan,
         ).length,
@@ -333,7 +371,7 @@ export function CalendarView({
         overflowByCol,
       };
     });
-  }, [effectiveTasks, monthWeeks]);
+  }, [effectiveTasks, metrics.maxMonthLanes, monthWeeks]);
 
   const hourlyTasksByCell = useMemo(() => {
     if (zoom === "month") return new Map<string, TaskItem[]>();
@@ -399,7 +437,7 @@ export function CalendarView({
           ) : null}
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <span className="hidden text-xs text-muted xl:inline">
             提示：拖动任务条左右边缘可调整开始与截止日期
           </span>
@@ -425,35 +463,79 @@ export function CalendarView({
               </button>
             ))}
           </div>
+          {onChangePrefs && onResetPrefs ? (
+            <CalendarPrefsPopover
+              prefs={prefs}
+              saveState={prefsSaveState}
+              onChange={onChangePrefs}
+              onReset={onResetPrefs}
+            />
+          ) : null}
         </div>
       </div>
 
+      <div
+        className="mx-auto w-full transition-[max-width] duration-200"
+        style={{ maxWidth: prefs.widthPercent < 100 ? `${prefs.widthPercent}%` : undefined }}
+      >
       {zoom === "month" ? (
-        <div className="surface-card overflow-hidden">
-          <div className="grid grid-cols-7 border-b border-line bg-surface-2/60">
-            {WEEKDAYS.map((day) => (
-              <div key={day} className="px-3 py-3 text-center text-[13px] font-medium text-muted">
-                {day}
-              </div>
-            ))}
+        <div
+          className={cn(
+            "overflow-hidden",
+            prefs.stylePreset === "notion"
+              ? "rounded-xl border border-line bg-surface"
+              : "surface-card",
+          )}
+        >
+          <div
+            className={cn(
+              "grid grid-cols-7",
+              prefs.stylePreset === "notion"
+                ? "border-b border-line/70 bg-transparent"
+                : "border-b border-line bg-surface-2/60",
+            )}
+          >
+            {weekdays.map((day, idx) => {
+              const isWeekend =
+                prefs.weekStart === "sunday" ? idx === 0 || idx === 6 : idx === 5 || idx === 6;
+              return (
+                <div
+                  key={day}
+                  className={cn(
+                    "px-3 py-3 text-center text-[13px] font-medium text-muted",
+                    prefs.stylePreset === "weekend_tint" &&
+                      isWeekend &&
+                      "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
+                  )}
+                >
+                  {day}
+                </div>
+              );
+            })}
           </div>
 
-          <div className="divide-y divide-line">
+          <div
+            className={cn(
+              "divide-y",
+              prefs.stylePreset === "notion" ? "divide-line/60" : "divide-line",
+            )}
+          >
             {weekModels.map(({ weekCells, weekDays, weekKey, placed, totalLaneCount, hasOverflow, overflowByCol }) => {
-              const isExpanded = Boolean(expandedWeeks[weekKey]);
+              const isExpanded = prefs.defaultExpandAll || Boolean(expandedWeeks[weekKey]);
+              const showExpandBtn = !prefs.defaultExpandAll && hasOverflow;
               const visibleBars = isExpanded
                 ? placed
-                : placed.filter((item) => item.lane < MAX_MONTH_LANES);
+                : placed.filter((item) => item.lane < metrics.maxMonthLanes);
               const visibleLaneCount = isExpanded
                 ? totalLaneCount
-                : Math.min(totalLaneCount, MAX_MONTH_LANES);
+                : Math.min(totalLaneCount, metrics.maxMonthLanes);
 
               const rowHeight = Math.max(
-                MONTH_BASE_MIN_HEIGHT,
+                prefs.cellMinHeight,
                 MONTH_HEADER_OFFSET -
-                  BAR_ROW_GAP +
-                  visibleLaneCount * LANE_PITCH +
-                  (hasOverflow ? 38 : 16),
+                  metrics.barRowGap +
+                  visibleLaneCount * metrics.lanePitch +
+                  (showExpandBtn ? 38 : 16),
               );
 
               return (
@@ -464,13 +546,20 @@ export function CalendarView({
                 >
                   {/* Day background cells */}
                   <div
-                    className="grid h-full grid-cols-7 divide-x divide-line transition-[min-height] duration-200"
+                    className={cn(
+                      "grid h-full grid-cols-7 divide-x transition-[min-height] duration-200",
+                      prefs.stylePreset === "notion" ? "divide-line/60" : "divide-line",
+                    )}
                     style={{ minHeight: `${rowHeight}px` }}
                   >
                     {weekCells.map((cell, colIdx) => {
                       const isToday = cell.ymd === today;
                       const isOver = dragOverKey === cell.ymd;
                       const overflow = overflowByCol[colIdx] ?? 0;
+                      const isWeekendCol =
+                        prefs.weekStart === "sunday"
+                          ? colIdx === 0 || colIdx === 6
+                          : colIdx === 5 || colIdx === 6;
 
                       return (
                         <div
@@ -486,7 +575,18 @@ export function CalendarView({
                           onDrop={(e) => handleDrop(e, cell.ymd)}
                           className={cn(
                             "group relative flex flex-col justify-between p-2 transition-colors sm:p-2.5",
-                            !cell.inMonth && "bg-surface-2/35 text-muted/60",
+                            prefs.stylePreset === "weekend_tint" && isWeekendCol
+                              ? cell.inMonth
+                                ? "bg-emerald-500/[0.11] dark:bg-emerald-400/[0.11]"
+                                : "bg-emerald-500/[0.05] text-muted/60 dark:bg-emerald-400/[0.05]"
+                              : !cell.inMonth &&
+                                  (prefs.stylePreset === "notion"
+                                    ? "text-muted/45"
+                                    : "bg-surface-2/35 text-muted/60"),
+                            prefs.stylePreset === "weekend_tint" &&
+                              isToday &&
+                              !isWeekendCol &&
+                              "bg-[color-mix(in_srgb,var(--accent)_6%,transparent)]",
                             isOver && "bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]",
                           )}
                         >
@@ -511,7 +611,7 @@ export function CalendarView({
                             </button>
                           </div>
 
-                          {overflow > 0 ? (
+                          {!prefs.defaultExpandAll && overflow > 0 ? (
                             <button
                               type="button"
                               onClick={() =>
@@ -533,8 +633,11 @@ export function CalendarView({
                   {/* Multi-day & single-day task bar lanes */}
                   {visibleBars.length > 0 ? (
                     <div
-                      className="pointer-events-none absolute inset-x-0 top-[44px] z-10 grid grid-cols-7 gap-y-1.5 px-1"
-                      style={{ gridAutoRows: `${BAR_HEIGHT}px` }}
+                      className="pointer-events-none absolute inset-x-0 top-[44px] z-10 grid grid-cols-7 px-1"
+                      style={{
+                        gridAutoRows: `${metrics.barHeight}px`,
+                        rowGap: `${metrics.barRowGap}px`,
+                      }}
                     >
                       {visibleBars.map((item) => (
                         <CalendarTaskBar
@@ -542,6 +645,10 @@ export function CalendarView({
                           item={item}
                           weekDays={weekDays}
                           categories={categories}
+                          barHeight={metrics.barHeight}
+                          barFontSize={prefs.barFontSize}
+                          showTaskTags={prefs.showTaskTags}
+                          colorBy={prefs.colorBy}
                           isResizingThis={resizeState?.taskId === item.task.id}
                           disableNativeDrag={Boolean(resizeState)}
                           onSelect={handleSafeSelect}
@@ -559,17 +666,30 @@ export function CalendarView({
           </div>
         </div>
       ) : (
-        <div className="surface-card overflow-x-auto">
+        <div
+          className={cn(
+            "overflow-x-auto",
+            prefs.stylePreset === "notion"
+              ? "rounded-xl border border-line bg-surface"
+              : "surface-card",
+          )}
+        >
           <div className={cn("min-w-[680px]", zoom === "day" && "min-w-0")}>
             {/* Day headers */}
             <div
-              className="grid border-b border-line bg-surface-2/60"
+              className={cn(
+                "grid border-b",
+                prefs.stylePreset === "notion"
+                  ? "border-line/70 bg-transparent"
+                  : "border-line bg-surface-2/60",
+              )}
               style={{ gridTemplateColumns: `76px repeat(${visibleDays.length}, minmax(0, 1fr))` }}
             >
               <div className="px-2 py-3 text-center font-mono text-xs text-muted">日期</div>
               {visibleDays.map((ymd) => {
                 const d = new Date(`${ymd}T12:00:00`);
                 const isToday = ymd === today;
+                const isWeekendCol = isWeekendYmd(ymd);
                 return (
                   <div
                     key={ymd}
@@ -582,6 +702,9 @@ export function CalendarView({
                     onDrop={(e) => handleDrop(e, ymd)}
                     className={cn(
                       "flex items-center justify-between border-l border-line px-3 py-3",
+                      prefs.stylePreset === "weekend_tint" &&
+                        isWeekendCol &&
+                        "bg-emerald-500/12 dark:bg-emerald-500/15",
                       dragOverKey === `allday-${ymd}` &&
                         "bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]",
                     )}
@@ -589,7 +712,11 @@ export function CalendarView({
                     <span
                       className={cn(
                         "text-sm font-medium",
-                        isToday ? "text-[var(--accent)]" : "text-ink-soft",
+                        isToday
+                          ? "text-[var(--accent)]"
+                          : prefs.stylePreset === "weekend_tint" && isWeekendCol
+                            ? "text-emerald-700 dark:text-emerald-300"
+                            : "text-ink-soft",
                       )}
                     >
                       {d.toLocaleDateString("zh-CN", {
@@ -616,38 +743,45 @@ export function CalendarView({
               className="relative grid border-b border-line bg-surface/30"
               style={{
                 gridTemplateColumns: `76px repeat(${visibleDays.length}, minmax(0, 1fr))`,
-                minHeight: `${Math.max(56, 16 + maxTopLanes * LANE_PITCH)}px`,
+                minHeight: `${Math.max(56, 16 + maxTopLanes * metrics.lanePitch)}px`,
               }}
             >
               <div className="flex items-start justify-center px-2 py-3 font-mono text-xs text-muted">
                 全天/跨天
               </div>
-              {visibleDays.map((ymd) => (
-                <div
-                  key={`bg-${ymd}`}
-                  data-calendar-date={ymd}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    if (dragOverKey !== `allday-${ymd}`) setDragOverKey(`allday-${ymd}`);
-                  }}
-                  onDragLeave={() => {
-                    if (dragOverKey === `allday-${ymd}`) setDragOverKey(null);
-                  }}
-                  onDrop={(e) => handleDrop(e, ymd)}
-                  className={cn(
-                    "border-l border-line transition-colors",
-                    dragOverKey === `allday-${ymd}` &&
-                      "bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]",
-                  )}
-                />
-              ))}
+              {visibleDays.map((ymd) => {
+                const isWeekendCol = isWeekendYmd(ymd);
+                return (
+                  <div
+                    key={`bg-${ymd}`}
+                    data-calendar-date={ymd}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (dragOverKey !== `allday-${ymd}`) setDragOverKey(`allday-${ymd}`);
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverKey === `allday-${ymd}`) setDragOverKey(null);
+                    }}
+                    onDrop={(e) => handleDrop(e, ymd)}
+                    className={cn(
+                      "border-l border-line transition-colors",
+                      prefs.stylePreset === "weekend_tint" &&
+                        isWeekendCol &&
+                        "bg-emerald-500/[0.11] dark:bg-emerald-400/[0.11]",
+                      dragOverKey === `allday-${ymd}` &&
+                        "bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]",
+                    )}
+                  />
+                );
+              })}
 
               {placedTopBarTasks.length > 0 ? (
                 <div
-                  className="pointer-events-none absolute inset-y-2 right-0 left-[76px] z-10 grid gap-y-1.5 px-1"
+                  className="pointer-events-none absolute inset-y-2 right-0 left-[76px] z-10 grid px-1"
                   style={{
                     gridTemplateColumns: `repeat(${visibleDays.length}, minmax(0, 1fr))`,
-                    gridAutoRows: `${BAR_HEIGHT}px`,
+                    gridAutoRows: `${metrics.barHeight}px`,
+                    rowGap: `${metrics.barRowGap}px`,
                   }}
                 >
                   {placedTopBarTasks.map((item) => (
@@ -656,6 +790,10 @@ export function CalendarView({
                       item={item}
                       weekDays={visibleDays}
                       categories={categories}
+                      barHeight={metrics.barHeight}
+                      barFontSize={prefs.barFontSize}
+                      showTaskTags={prefs.showTaskTags}
+                      colorBy={prefs.colorBy}
                       isResizingThis={resizeState?.taskId === item.task.id}
                       disableNativeDrag={Boolean(resizeState)}
                       onSelect={handleSafeSelect}
@@ -674,9 +812,10 @@ export function CalendarView({
               {HOURS.map((hour) => (
                 <div
                   key={hour}
-                  className="grid min-h-[68px]"
+                  className="grid"
                   style={{
                     gridTemplateColumns: `76px repeat(${visibleDays.length}, minmax(0, 1fr))`,
+                    minHeight: `${metrics.hourRowHeight}px`,
                   }}
                 >
                   <div className="px-2 py-2 text-right font-mono text-xs text-muted">
@@ -685,6 +824,7 @@ export function CalendarView({
                   {visibleDays.map((ymd) => {
                     const cellKey = `${ymd}-${hour}`;
                     const timedTasks = hourlyTasksByCell.get(cellKey) ?? [];
+                    const isWeekendCol = isWeekendYmd(ymd);
                     return (
                       <div
                         key={cellKey}
@@ -699,7 +839,10 @@ export function CalendarView({
                         onDrop={(e) => handleDrop(e, ymd, hour)}
                         onClick={() => onQuickCreateForDate(ymd, hour)}
                         className={cn(
-                          "cursor-pointer space-y-1.5 border-l border-line p-1.5 transition-colors hover:bg-surface-2/40",
+                          "cursor-pointer space-y-1.5 border-l border-line p-1.5 transition-colors",
+                          prefs.stylePreset === "weekend_tint" && isWeekendCol
+                            ? "bg-emerald-500/[0.09] hover:bg-emerald-500/[0.15] dark:bg-emerald-400/[0.09] dark:hover:bg-emerald-400/[0.15]"
+                            : "hover:bg-surface-2/40",
                           dragOverKey === cellKey &&
                             "bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]",
                         )}
@@ -720,33 +863,44 @@ export function CalendarView({
                                 handleSafeSelect(task);
                               }}
                               onContextMenu={(e) => onContextMenuTask?.(e, task)}
+                              style={{ fontSize: `${prefs.barFontSize}px` }}
                               className={cn(
-                                "rounded-lg border px-2.5 py-1.5 text-[13px] shadow-sm",
-                                task.status === "done"
-                                  ? "border-line bg-surface-2 text-muted line-through"
-                                  : PRIORITY_META[task.priority].pillClass,
+                                "rounded-lg border px-2.5 py-1.5 shadow-sm",
+                                resolveCalendarBarClass(task, categories, prefs.colorBy),
                               )}
                             >
                               <p className="truncate font-medium">{task.title}</p>
-                              <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                                {timeStr ? (
-                                  <span className="font-mono text-xs opacity-80">{timeStr}</span>
-                                ) : null}
-                                {task.tags.slice(0, 2).map((tag) => {
-                                  const tagStyle = resolveTagStyle(tag, categories);
-                                  return (
+                              {timeStr || (prefs.showTaskTags && task.tags.length > 0) ? (
+                                <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                                  {timeStr ? (
                                     <span
-                                      key={tag}
-                                      className={cn(
-                                        "inline-flex items-center rounded border px-1.5 py-[1px] text-[10px] font-medium leading-none",
-                                        tagStyle.pillClass,
-                                      )}
+                                      className="font-mono opacity-80"
+                                      style={{ fontSize: `${Math.max(10, prefs.barFontSize - 2)}px` }}
                                     >
-                                      {tag}
+                                      {timeStr}
                                     </span>
-                                  );
-                                })}
-                              </div>
+                                  ) : null}
+                                  {prefs.showTaskTags
+                                    ? task.tags.slice(0, 2).map((tag) => {
+                                        const tagStyle = resolveTagStyle(tag, categories);
+                                        return (
+                                          <span
+                                            key={tag}
+                                            style={{
+                                              fontSize: `${Math.min(13, Math.max(9, prefs.barFontSize - 3))}px`,
+                                            }}
+                                            className={cn(
+                                              "inline-flex items-center rounded border px-1.5 py-[1px] font-medium leading-none",
+                                              tagStyle.pillClass,
+                                            )}
+                                          >
+                                            {tag}
+                                          </span>
+                                        );
+                                      })
+                                    : null}
+                                </div>
+                              ) : null}
                             </div>
                           );
                         })}
@@ -759,6 +913,7 @@ export function CalendarView({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }
@@ -767,6 +922,10 @@ const CalendarTaskBar = memo(function CalendarTaskBar({
   item,
   weekDays,
   categories,
+  barHeight,
+  barFontSize,
+  showTaskTags,
+  colorBy,
   isResizingThis,
   disableNativeDrag,
   onSelect,
@@ -778,6 +937,10 @@ const CalendarTaskBar = memo(function CalendarTaskBar({
   item: PlacedWeekTask;
   weekDays: string[];
   categories: TaskCategoryOption[];
+  barHeight: number;
+  barFontSize: number;
+  showTaskTags: boolean;
+  colorBy: CalendarColorBy;
   isResizingThis: boolean;
   disableNativeDrag: boolean;
   onSelect: (task: TaskItem) => void;
@@ -795,6 +958,8 @@ const CalendarTaskBar = memo(function CalendarTaskBar({
   const done = task.status === "done";
   const timeStr = formatTimeRange(task);
   const barStartYmd = weekDays[colStart] ?? weekDays[0] ?? "";
+  const timeFontSize = Math.max(10, barFontSize - 2);
+  const tagFontSize = Math.min(13, Math.max(9, barFontSize - 3));
 
   return (
     <div
@@ -809,14 +974,14 @@ const CalendarTaskBar = memo(function CalendarTaskBar({
       style={{
         gridColumn: `${colStart + 1} / span ${colSpan}`,
         gridRow: lane + 1,
+        height: `${barHeight}px`,
+        fontSize: `${barFontSize}px`,
       }}
       className={cn(
-        "group/bar pointer-events-auto relative mx-0.5 flex h-[30px] cursor-pointer items-center gap-2 border px-2.5 text-[13px] transition-colors hover:border-line-strong",
+        "group/bar pointer-events-auto relative mx-0.5 flex cursor-pointer items-center gap-2 border px-2.5 transition-colors hover:border-line-strong",
         startsInWeek ? "rounded-l-lg" : "ml-0 rounded-l-none border-l-0",
         endsInWeek ? "rounded-r-lg" : "mr-0 rounded-r-none border-r-0",
-        done
-          ? "border-line bg-surface-2/85 text-muted line-through"
-          : PRIORITY_META[task.priority].pillClass,
+        resolveCalendarBarClass(task, categories, colorBy),
         isResizingThis && "ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-transparent",
       )}
     >
@@ -842,7 +1007,8 @@ const CalendarTaskBar = memo(function CalendarTaskBar({
             onToggleDone(task);
           }}
           className={cn(
-            "relative z-10 size-3.5 shrink-0 rounded-full border",
+            "relative z-10 shrink-0 rounded-full border",
+            barFontSize >= 16 ? "size-4" : "size-3.5",
             done ? "border-[var(--apple-green)] bg-[var(--apple-green)]" : "border-current",
           )}
           aria-label="切换完成"
@@ -851,23 +1017,28 @@ const CalendarTaskBar = memo(function CalendarTaskBar({
 
       <span className="min-w-0 flex-1 truncate font-medium">
         {timeStr && startsInWeek ? (
-          <span className="mr-1.5 font-mono text-xs opacity-80">{timeStr.split("–")[0]}</span>
+          <span className="mr-1.5 font-mono opacity-80" style={{ fontSize: `${timeFontSize}px` }}>
+            {timeStr.split("–")[0]}
+          </span>
         ) : null}
         {startsInWeek ? task.title : `↳ ${task.title}`}
       </span>
 
-      {endsInWeek && task.tags.length > 0 ? (
+      {showTaskTags && endsInWeek && task.tags.length > 0 ? (
         <span className="hidden shrink-0 items-center gap-1 sm:inline-flex">
           <span
+            style={{ fontSize: `${tagFontSize}px` }}
             className={cn(
-              "inline-flex max-w-[64px] items-center truncate rounded border px-1.5 py-[2px] text-[10px] font-medium leading-none",
+              "inline-flex max-w-[64px] items-center truncate rounded border px-1.5 py-[2px] font-medium leading-none",
               resolveTagStyle(task.tags[0]!, categories).pillClass,
             )}
           >
             {task.tags[0]}
           </span>
           {task.tags.length > 1 ? (
-            <span className="font-mono text-[10px] opacity-70">+{task.tags.length - 1}</span>
+            <span className="font-mono opacity-70" style={{ fontSize: `${tagFontSize}px` }}>
+              +{task.tags.length - 1}
+            </span>
           ) : null}
         </span>
       ) : null}

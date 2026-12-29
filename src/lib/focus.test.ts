@@ -6,6 +6,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
 import type { DB } from "@/db";
 import {
+  DEFAULT_FOCUS_COIN_CONFIG,
+  normalizeFocusCoinConfig,
+  parseFocusCoinConfig,
+} from "./focus-config";
+import {
   FocusServiceError,
   adjustCoins,
   calculateFocusCoins,
@@ -16,15 +21,63 @@ import {
   recordFocusSession,
   redeemShopReward,
 } from "./focus";
+import { getFocusCoinConfig, saveFocusCoinConfig } from "./settings";
 
-describe("calculateFocusCoins", () => {
-  it("awards 1 coin per completed minute and 50% for >=10m aborted sessions", () => {
+describe("calculateFocusCoins & focus-config", () => {
+  it("normalizes invalid/out-of-bounds focus coin configs", () => {
+    expect(parseFocusCoinConfig("")).toEqual(DEFAULT_FOCUS_COIN_CONFIG);
+    expect(parseFocusCoinConfig("bad-json")).toEqual(DEFAULT_FOCUS_COIN_CONFIG);
+    expect(
+      normalizeFocusCoinConfig({
+        coinsPerMinute: 999,
+        minMinutesForCoins: 0,
+        abortedCoinRatioPercent: 120,
+      }),
+    ).toEqual({
+      coinsPerMinute: 100,
+      minMinutesForCoins: 1,
+      abortedCoinRatioPercent: 100,
+    });
+  });
+
+  it("awards coins respecting unified minimum threshold, rate per minute, and aborted ratio", () => {
+    // Default config: min=10m, 1 coin/min, aborted 50%
     expect(calculateFocusCoins(25, "completed")).toBe(25);
-    expect(calculateFocusCoins(1, "completed")).toBe(1);
-    expect(calculateFocusCoins(0, "completed")).toBe(1);
+    expect(calculateFocusCoins(10, "completed")).toBe(10);
+    expect(calculateFocusCoins(9, "completed")).toBe(0);
     expect(calculateFocusCoins(9, "aborted")).toBe(0);
     expect(calculateFocusCoins(10, "aborted")).toBe(5);
     expect(calculateFocusCoins(25, "aborted")).toBe(12);
+
+    // Custom config: 3 coins/min, min 15m, aborted 0% / 100%
+    expect(
+      calculateFocusCoins(14, "completed", {
+        coinsPerMinute: 3,
+        minMinutesForCoins: 15,
+        abortedCoinRatioPercent: 50,
+      }),
+    ).toBe(0);
+    expect(
+      calculateFocusCoins(20, "completed", {
+        coinsPerMinute: 3,
+        minMinutesForCoins: 15,
+        abortedCoinRatioPercent: 0,
+      }),
+    ).toBe(60);
+    expect(
+      calculateFocusCoins(20, "aborted", {
+        coinsPerMinute: 3,
+        minMinutesForCoins: 15,
+        abortedCoinRatioPercent: 0,
+      }),
+    ).toBe(0);
+    expect(
+      calculateFocusCoins(20, "aborted", {
+        coinsPerMinute: 3,
+        minMinutesForCoins: 15,
+        abortedCoinRatioPercent: 100,
+      }),
+    ).toBe(60);
   });
 });
 
@@ -123,5 +176,73 @@ describe("focus & coin shop integration", () => {
     expect(overview.summary.totalCompletedSessions).toBe(1);
     expect(overview.summary.totalCoinsEarnedFromFocus).toBe(25);
     expect(overview.summary.totalCoinsSpent).toBe(30);
+    expect(overview.config).toEqual(DEFAULT_FOCUS_COIN_CONFIG);
+  });
+
+  it("persists custom coin rules and applies them only to subsequent focus sessions", async () => {
+    const balanceBefore = await getCoinBalance(db);
+
+    const saved = await saveFocusCoinConfig(
+      {
+        coinsPerMinute: 3,
+        minMinutesForCoins: 15,
+        abortedCoinRatioPercent: 50,
+      },
+      db,
+    );
+    expect(saved).toEqual({
+      coinsPerMinute: 3,
+      minMinutesForCoins: 15,
+      abortedCoinRatioPercent: 50,
+    });
+    expect(await getFocusCoinConfig(db)).toEqual(saved);
+
+    // Historical balance untouched
+    expect(await getCoinBalance(db)).toBe(balanceBefore);
+
+    // Below threshold (10m < 15m) -> 0 coins even when completed
+    const shortCompleted = await recordFocusSession(
+      {
+        title: "短时复习",
+        plannedMin: 10,
+        durationMin: 10,
+        status: "completed",
+        startedAt: "2026-12-27T09:00:00+08:00",
+        endedAt: "2026-12-27T09:10:00+08:00",
+      },
+      db,
+    );
+    expect(shortCompleted.coinsEarned).toBe(0);
+    expect(shortCompleted.coinBalance).toBe(balanceBefore);
+
+    // Meets threshold (20m >= 15m) completed -> 20 * 3 = 60 coins
+    const fullCompleted = await recordFocusSession(
+      {
+        title: "核心研发",
+        plannedMin: 20,
+        durationMin: 20,
+        status: "completed",
+        startedAt: "2026-12-27T10:00:00+08:00",
+        endedAt: "2026-12-27T10:20:00+08:00",
+      },
+      db,
+    );
+    expect(fullCompleted.coinsEarned).toBe(60);
+    expect(fullCompleted.coinBalance).toBe(balanceBefore + 60);
+
+    // Meets threshold (20m >= 15m) aborted -> floor(20 * 3 * 0.5) = 30 coins
+    const aborted = await recordFocusSession(
+      {
+        title: "半途收尾",
+        plannedMin: 25,
+        durationMin: 20,
+        status: "aborted",
+        startedAt: "2026-12-27T11:00:00+08:00",
+        endedAt: "2026-12-27T11:20:00+08:00",
+      },
+      db,
+    );
+    expect(aborted.coinsEarned).toBe(30);
+    expect(aborted.coinBalance).toBe(balanceBefore + 90);
   });
 });

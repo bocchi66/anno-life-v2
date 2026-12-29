@@ -6,7 +6,37 @@ import {
   normalizeDocCategoryList,
   parseDocCategories,
 } from "./doc-categories";
+import {
+  normalizeAssetConfig,
+  parseAssetConfig,
+  serializeAssetConfig,
+  type AssetConfig,
+} from "./asset-config";
+import {
+  normalizeFocusCoinConfig,
+  parseFocusCoinConfig,
+  serializeFocusCoinConfig,
+  type FocusCoinConfig,
+} from "./focus-config";
+import {
+  normalizeLifeCalendarPrefs,
+  parseLifeCalendarPrefs,
+  serializeLifeCalendarPrefs,
+  type LifeCalendarPrefs,
+} from "./life-calendar-prefs";
+import {
+  normalizeFinanceConfig,
+  parseFinanceConfig,
+  serializeFinanceConfig,
+  type FinanceConfig,
+} from "./finance-config";
 import { getPerfBucket, invalidateSettingsCache } from "./perf-cache";
+import {
+  normalizeTaskCalendarPrefs,
+  parseTaskCalendarPrefs,
+  serializeTaskCalendarPrefs,
+  type TaskCalendarPrefs,
+} from "./task-calendar-prefs";
 import {
   normalizeTaskCategoryList,
   parseTaskCategories,
@@ -39,7 +69,12 @@ export const SETTING_DEFAULTS: Record<string, string | number | boolean> = {
   "workbench.sidebarArchiveOpen": false,
   "workbench.hiddenModules": "",
   "tasks.categories": "",
+  "tasks.calendarPrefs": "",
+  "lifeCalendar.prefs": "",
   "docs.categories": "",
+  "finance.config": "",
+  "assets.config": "",
+  "focus.config": "",
   "reading.goal": 0,
   "sync.steamDaily": true,
   "sync.metadataWeekly": true,
@@ -253,4 +288,207 @@ export async function saveDocCategories(list: string[], dbOverride?: DB): Promis
     });
   invalidateSettingsCache(dbOverride);
   return normalized;
+}
+
+export async function getTaskCalendarPrefs(dbOverride?: DB): Promise<TaskCalendarPrefs> {
+  if (!dbOverride) {
+    const raw = await getSetting("tasks.calendarPrefs", "");
+    return parseTaskCalendarPrefs(raw);
+  }
+  const [row] = await dbOverride
+    .select()
+    .from(schema.settings)
+    .where(eq(schema.settings.key, "tasks.calendarPrefs"))
+    .limit(1);
+  const decoded = row ? decode("tasks.calendarPrefs", row.value) : "";
+  return parseTaskCalendarPrefs(decoded);
+}
+
+export async function saveTaskCalendarPrefs(
+  patch: Partial<TaskCalendarPrefs>,
+  dbOverride?: DB,
+): Promise<TaskCalendarPrefs> {
+  const current = await getTaskCalendarPrefs(dbOverride);
+  const next = normalizeTaskCalendarPrefs({ ...current, ...patch });
+  const serialized = serializeTaskCalendarPrefs(next);
+  if (!dbOverride) {
+    await setSettings({ "tasks.calendarPrefs": serialized });
+    return next;
+  }
+  const now = new Date();
+  await dbOverride
+    .insert(schema.settings)
+    .values({
+      key: "tasks.calendarPrefs",
+      value: encode("tasks.calendarPrefs", serialized),
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: schema.settings.key,
+      set: { value: encode("tasks.calendarPrefs", serialized), updatedAt: now },
+    });
+  invalidateSettingsCache(dbOverride);
+  return next;
+}
+
+export async function getFinanceConfig(dbOverride?: DB): Promise<FinanceConfig> {
+  if (!dbOverride) {
+    const raw = await getSetting("finance.config", "");
+    return parseFinanceConfig(raw);
+  }
+  const [row] = await dbOverride
+    .select()
+    .from(schema.settings)
+    .where(eq(schema.settings.key, "finance.config"))
+    .limit(1);
+  const decoded = row ? decode("finance.config", row.value) : "";
+  return parseFinanceConfig(decoded);
+}
+
+export async function saveFinanceConfig(
+  config: FinanceConfig,
+  dbOverride?: DB,
+): Promise<FinanceConfig> {
+  const next = normalizeFinanceConfig(config);
+  const serialized = serializeFinanceConfig(next);
+  if (!dbOverride) {
+    await setSettings({ "finance.config": serialized });
+    return next;
+  }
+  const now = new Date();
+  await dbOverride
+    .insert(schema.settings)
+    .values({
+      key: "finance.config",
+      value: encode("finance.config", serialized),
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: schema.settings.key,
+      set: { value: encode("finance.config", serialized), updatedAt: now },
+    });
+  invalidateSettingsCache(dbOverride);
+  return next;
+}
+
+export async function getAssetConfig(dbOverride?: DB): Promise<AssetConfig> {
+  if (!dbOverride) {
+    const raw = await getSetting("assets.config", "");
+    return parseAssetConfig(raw);
+  }
+  const [row] = await dbOverride
+    .select()
+    .from(schema.settings)
+    .where(eq(schema.settings.key, "assets.config"))
+    .limit(1);
+  const decoded = row ? decode("assets.config", row.value) : "";
+  return parseAssetConfig(decoded);
+}
+
+export async function saveAssetConfig(
+  config: AssetConfig,
+  dbOverride?: DB,
+): Promise<AssetConfig> {
+  const next = normalizeAssetConfig(config);
+  const serialized = serializeAssetConfig(next);
+  if (!dbOverride) {
+    await setSettings({ "assets.config": serialized });
+    return next;
+  }
+  const now = new Date();
+  await dbOverride
+    .insert(schema.settings)
+    .values({
+      key: "assets.config",
+      value: encode("assets.config", serialized),
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: schema.settings.key,
+      set: { value: encode("assets.config", serialized), updatedAt: now },
+    });
+  invalidateSettingsCache(dbOverride);
+  return next;
+}
+
+export async function getFocusCoinConfig(dbOverride?: DB): Promise<FocusCoinConfig> {
+  if (!dbOverride) {
+    const raw = await getSetting("focus.config", "");
+    return parseFocusCoinConfig(raw);
+  }
+  const [row] = await dbOverride
+    .select()
+    .from(schema.settings)
+    .where(eq(schema.settings.key, "focus.config"))
+    .limit(1);
+  const decoded = row ? decode("focus.config", row.value) : "";
+  return parseFocusCoinConfig(decoded);
+}
+
+export async function saveFocusCoinConfig(
+  patch: Partial<FocusCoinConfig>,
+  dbOverride?: DB,
+): Promise<FocusCoinConfig> {
+  const current = await getFocusCoinConfig(dbOverride);
+  const next = normalizeFocusCoinConfig({ ...current, ...patch });
+  const serialized = serializeFocusCoinConfig(next);
+  if (!dbOverride) {
+    await setSettings({ "focus.config": serialized });
+    return next;
+  }
+  const now = new Date();
+  await dbOverride
+    .insert(schema.settings)
+    .values({
+      key: "focus.config",
+      value: encode("focus.config", serialized),
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: schema.settings.key,
+      set: { value: encode("focus.config", serialized), updatedAt: now },
+    });
+  invalidateSettingsCache(dbOverride);
+  return next;
+}
+
+export async function getLifeCalendarPrefs(dbOverride?: DB): Promise<LifeCalendarPrefs> {
+  if (!dbOverride) {
+    const raw = await getSetting("lifeCalendar.prefs", "");
+    return parseLifeCalendarPrefs(raw);
+  }
+  const [row] = await dbOverride
+    .select()
+    .from(schema.settings)
+    .where(eq(schema.settings.key, "lifeCalendar.prefs"))
+    .limit(1);
+  const decoded = row ? decode("lifeCalendar.prefs", row.value) : "";
+  return parseLifeCalendarPrefs(decoded);
+}
+
+export async function saveLifeCalendarPrefs(
+  patch: Partial<LifeCalendarPrefs>,
+  dbOverride?: DB,
+): Promise<LifeCalendarPrefs> {
+  const current = await getLifeCalendarPrefs(dbOverride);
+  const next = normalizeLifeCalendarPrefs({ ...current, ...patch });
+  const serialized = serializeLifeCalendarPrefs(next);
+  if (!dbOverride) {
+    await setSettings({ "lifeCalendar.prefs": serialized });
+    return next;
+  }
+  const now = new Date();
+  await dbOverride
+    .insert(schema.settings)
+    .values({
+      key: "lifeCalendar.prefs",
+      value: encode("lifeCalendar.prefs", serialized),
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: schema.settings.key,
+      set: { value: encode("lifeCalendar.prefs", serialized), updatedAt: now },
+    });
+  invalidateSettingsCache(dbOverride);
+  return next;
 }

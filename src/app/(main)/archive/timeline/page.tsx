@@ -56,8 +56,7 @@ export default async function TimelinePage({
     <div data-section={section ?? "movies"} className="fade-up space-y-10">
       <header className="flex flex-col gap-4 border-b border-line pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="eyebrow">ACTIVITY</p>
-          <h1 className="display mt-1.5 text-3xl leading-[1.1] sm:text-[2.5rem]">时间线</h1>
+          <h1 className="display text-3xl leading-[1.1] sm:text-[2.5rem]">时间线</h1>
           <p className="mt-2 text-[15px] text-muted">
             影视、动漫与书籍的每一次观看和阅读，按日期排在一起。
             <span className="ml-2 font-mono text-xs text-muted/75">共 {activity.total} 条</span>

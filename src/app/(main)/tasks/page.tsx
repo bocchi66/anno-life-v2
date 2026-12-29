@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { listGoalsWithDetails, listProjectsWithStats } from "@/lib/goals";
-import { getTaskCategories } from "@/lib/settings";
+import { listActiveGoalOptions, listActiveProjectOptions } from "@/lib/goals";
+import { getTaskCalendarPrefs, getTaskCategories } from "@/lib/settings";
 import { addDaysYmdUtc, listTasksForWorkspaceWindow } from "@/lib/tasks";
 import { todayISO } from "@/lib/utils";
 import { TaskWorkspace } from "@/features/tasks/task-workspace";
@@ -25,19 +25,14 @@ export default async function TasksPage({
   const windowFrom = addDaysYmdUtc(today, -45);
   const windowTo = addDaysYmdUtc(today, 45);
 
-  const [taskBundle, projects, goals, categories] = await Promise.all([
+  const [taskBundle, projectOptions, goalOptions, categories, calendarPrefs] = await Promise.all([
     listTasksForWorkspaceWindow(windowFrom, windowTo),
-    listProjectsWithStats(),
-    listGoalsWithDetails(),
+    listActiveProjectOptions(),
+    listActiveGoalOptions(),
     getTaskCategories(),
+    getTaskCalendarPrefs(),
   ]);
   const serialized = taskBundle.rows.map(serializeTask);
-  const projectOptions = projects
-    .filter((p) => p.status !== "archived")
-    .map((p) => ({ id: p.id, title: p.title, goalId: p.goalId }));
-  const goalOptions = goals
-    .filter((g) => g.status !== "archived")
-    .map((g) => ({ id: g.id, title: g.title }));
 
   return (
     <TaskWorkspace
@@ -45,6 +40,7 @@ export default async function TasksPage({
       initialView={initialView}
       initialHasMoreHistory={taskBundle.hasMoreHistory}
       initialCategories={categories}
+      initialCalendarPrefs={calendarPrefs}
       projectOptions={projectOptions}
       goalOptions={goalOptions}
     />

@@ -2,6 +2,7 @@ import { and, count, desc, eq, gte, inArray, isNotNull, lt, lte, sql } from "dri
 import { getDb, schema, type DB } from "@/db";
 import type { MediaType } from "@/db/schema";
 import { TYPE_META, entryDetailHref, sectionOf } from "@/lib/media";
+import { getOrLoadPageSnapshot } from "@/lib/perf-cache";
 import { toDateOnly } from "@/lib/utils";
 
 export const APP_TZ = /^[A-Za-z0-9_/+-]+$/.test(process.env.TZ?.trim() ?? "")
@@ -215,6 +216,7 @@ export async function workbenchActivityHeatmap(
   dbArg?: DB,
 ): Promise<Array<{ date: string; count: number; minutes: number }>> {
   const db = dbArg ?? (await getDb());
+  const load = async () => {
   const { startDate, endDate, startUtc, endUtc } = tzYearBounds(year);
 
   const tasksEnabled = includesCategory(filter, "tasks");
@@ -477,6 +479,12 @@ export async function workbenchActivityHeatmap(
   return [...merged.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([date, info]) => ({ date, count: info.count, minutes: info.minutes }));
+  };
+
+  if (!dbArg) {
+    return getOrLoadPageSnapshot(db, `workbench-heatmap:${year}:${filter}`, 30_000, load, true);
+  }
+  return load();
 }
 
 export async function listWorkbenchTimeline(
@@ -492,6 +500,7 @@ export async function listWorkbenchTimeline(
   const filter = opts.filter ?? "all";
   const page = Math.max(1, opts.page ?? 1);
   const pageSize = Math.min(50, Math.max(1, opts.pageSize ?? 24));
+  const load = async (): Promise<WorkbenchTimelineResult> => {
   const limitPerSource = Math.min(page * pageSize, 600);
   const bounds = opts.year ? tzYearBounds(opts.year) : null;
 
@@ -1108,4 +1117,16 @@ export async function listWorkbenchTimeline(
     pageSize,
     categoryCounts,
   };
+  };
+
+  if (!dbArg && page === 1) {
+    return getOrLoadPageSnapshot(
+      db,
+      `workbench-timeline:${filter}:${opts.year ?? "all"}:${pageSize}`,
+      30_000,
+      load,
+      true,
+    );
+  }
+  return load();
 }

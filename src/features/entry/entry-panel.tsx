@@ -102,10 +102,7 @@ export function EntryPanel({
   return (
     <div className={compact ? "space-y-5" : "space-y-6 rounded-2xl border border-line bg-surface/50 p-5"}>
       <div className="flex items-center justify-between gap-3">
-        <div>
-          <p className="eyebrow">MY RECORD</p>
-          <h2 className="display mt-1 text-xl">我的记录</h2>
-        </div>
+        <h2 className="display text-xl">我的记录</h2>
         <div className="flex items-center gap-2">
           <StatusSelect entryId={entry.id} type={type} status={entry.status} />
           <button

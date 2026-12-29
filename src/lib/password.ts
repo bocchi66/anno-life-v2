@@ -8,7 +8,7 @@ const SESSION_VERSION_KEY = "security.session_version";
 
 export const DEFAULT_ADMIN_PASSWORD = "anonlife";
 
-const SESSION_VERSION_CACHE_MS = 5_000;
+const SESSION_VERSION_CACHE_MS = 30_000;
 let cachedSessionVersion: { value: number; expiresAt: number } | null = null;
 
 export function resetSessionVersionCache(): void {

@@ -134,8 +134,7 @@ export function ProjectsWorkspace({
     <div className="fade-up space-y-6">
       <header className="flex flex-col gap-4 border-b border-line pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="eyebrow">GROWTH · PROJECTS</p>
-          <h1 className="display mt-1.5 text-3xl leading-[1.1] sm:text-[2.5rem]">我的项目</h1>
+          <h1 className="display text-3xl leading-[1.1] sm:text-[2.5rem]">我的项目</h1>
           <p className="mt-2 text-sm text-muted">
             将目标拆解为有限周期的行动项目，并直接聚合 M1 待办完成进度。
           </p>

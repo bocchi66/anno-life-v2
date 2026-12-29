@@ -260,7 +260,7 @@ export function ReviewEditorView({
       {snap ? (
         <section className="space-y-3">
           <div className="flex items-center justify-between px-1">
-            <p className="eyebrow">AUTO METRICS SNAPSHOT</p>
+            <h2 className="text-sm font-medium text-ink">周期数据快照</h2>
             <span className="font-mono text-xs text-muted">
               快照生成于 {formatRelative(snap.capturedAt)}
             </span>

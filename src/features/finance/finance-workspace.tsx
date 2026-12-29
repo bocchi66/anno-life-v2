@@ -1,16 +1,16 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
   ChevronLeft,
   ChevronRight,
   Edit3,
   FileSpreadsheet,
-  Loader2,
   PiggyBank,
   Plus,
   Search,
+  Settings2,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -25,59 +25,105 @@ import { Select } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { apiFetch, jsonBody } from "@/lib/client-api";
+import { DEFAULT_ACCOUNT_NAME, FALLBACK_CATEGORY_BY_TYPE } from "@/lib/finance-config";
 import { cn } from "@/lib/utils";
+import { FinanceImportDialog, type FinanceImportResult } from "./finance-import-dialog";
+import { FinanceSettingsDialog } from "./finance-settings-dialog";
 import {
-  ACCOUNT_PRESETS,
-  EXPENSE_CATEGORIES,
-  INCOME_CATEGORIES,
-  TRANSFER_CATEGORIES,
   TX_TYPE_META,
+  computeRangeForPreset,
   formatYuan,
   shiftMonthKey,
   type FinanceBudgetItem,
+  type FinanceConfigBundle,
+  type FinanceRangePreset,
   type FinanceSummaryData,
   type FinanceTransactionItem,
 } from "./types";
+import type { FinanceTrendPoint } from "@/lib/finance";
 
-interface CsvPreviewResponse {
-  source: "wechat_csv" | "alipay_csv";
-  totalParsed: number;
-  skippedCount: number;
-  preview: Array<{
-    txType: FinanceTxType;
-    amountCents: number;
-    category: string;
-    accountName: string;
-    counterparty: string | null;
-    note: string | null;
-    occurredOn: string;
-  }>;
+const RANGE_PRESET_TABS: ReadonlyArray<{ key: FinanceRangePreset; label: string }> = [
+  { key: "month", label: "本月" },
+  { key: "last_month", label: "上月" },
+  { key: "last_30d", label: "近30天" },
+  { key: "quarter", label: "本季" },
+  { key: "year", label: "今年" },
+  { key: "all", label: "全部" },
+  { key: "custom", label: "自定义" },
+];
+
+function inferInitialPreset(
+  initialRangeMode: "month" | "custom" | "all",
+  initialMonth: string,
+  todayYmd: string,
+): FinanceRangePreset {
+  if (initialRangeMode === "all") return "all";
+  if (initialRangeMode === "custom") return "custom";
+  const currentMonth = todayYmd.slice(0, 7);
+  if (initialMonth === currentMonth) return "month";
+  if (initialMonth === shiftMonthKey(currentMonth, -1)) return "last_month";
+  return "month";
+}
+
+function formatSourceTag(source: string): string {
+  switch (source) {
+    case "wechat_csv":
+      return " · 微信 CSV 导入";
+    case "wechat_xlsx":
+      return " · 微信 XLSX 导入";
+    case "alipay_csv":
+      return " · 支付宝 CSV 导入";
+    case "alipay_xlsx":
+      return " · 支付宝 XLSX 导入";
+    default:
+      return "";
+  }
 }
 
 export function FinanceWorkspace({
   initialMonth,
+  initialRangeMode = "month",
+  initialStartDate = "",
+  initialEndDate = "",
   todayYmd,
   initialTransactions,
   initialSummary,
   initialBudgets,
+  initialConfigBundle,
 }: {
   initialMonth: string;
+  initialRangeMode?: "month" | "custom" | "all";
+  initialStartDate?: string;
+  initialEndDate?: string;
   todayYmd: string;
   initialTransactions: FinanceTransactionItem[];
   initialSummary: FinanceSummaryData;
   initialBudgets: FinanceBudgetItem[];
+  initialConfigBundle: FinanceConfigBundle;
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const currentMonthKey = todayYmd.slice(0, 7);
 
+  const [rangeMode, setRangeMode] = useState<"month" | "custom" | "all">(initialRangeMode);
+  const [activePreset, setActivePreset] = useState<FinanceRangePreset>(() =>
+    inferInitialPreset(initialRangeMode, initialMonth, todayYmd),
+  );
   const [month, setMonth] = useState(initialMonth);
+  const [startDate, setStartDate] = useState(initialStartDate || `${initialMonth}-01`);
+  const [endDate, setEndDate] = useState(endDateFallback(initialEndDate, todayYmd));
+
   const [transactions, setTransactions] = useState<FinanceTransactionItem[]>(initialTransactions);
   const [summary, setSummary] = useState<FinanceSummaryData>(initialSummary);
   const [budgets, setBudgets] = useState<FinanceBudgetItem[]>(initialBudgets);
-  const [loadingMonth, setLoadingMonth] = useState(false);
+  const [configBundle, setConfigBundle] = useState<FinanceConfigBundle>(initialConfigBundle);
+  const [loadingRange, setLoadingRange] = useState(false);
+  const [showAllCategories, setShowAllCategories] = useState(false);
+  const [hoveredTrendPoint, setHoveredTrendPoint] = useState<FinanceTrendPoint | null>(null);
 
   const [typeFilter, setTypeFilter] = useState<"all" | FinanceTxType>("all");
   const [categoryFilter, setCategoryFilter] = useState("");
+  const [accountFilter, setAccountFilter] = useState("");
   const [query, setQuery] = useState("");
 
   // Create / Edit transaction dialog
@@ -86,7 +132,9 @@ export function FinanceWorkspace({
   const [txType, setTxType] = useState<FinanceTxType>("expense");
   const [amountYuan, setAmountYuan] = useState("");
   const [category, setCategory] = useState("餐饮");
-  const [accountName, setAccountName] = useState("默认账户");
+  const [accountName, setAccountName] = useState(
+    initialConfigBundle.config.accounts[0] ?? DEFAULT_ACCOUNT_NAME,
+  );
   const [occurredOn, setOccurredOn] = useState(todayYmd);
   const [counterparty, setCounterparty] = useState("");
   const [note, setNote] = useState("");
@@ -101,19 +149,34 @@ export function FinanceWorkspace({
   const [budgetYuan, setBudgetYuan] = useState("");
   const [savingBudget, setSavingBudget] = useState(false);
 
-  // CSV Import dialog
-  const [csvDialogOpen, setCsvDialogOpen] = useState(false);
-  const [csvFile, setCsvFile] = useState<File | null>(null);
-  const [csvPreview, setCsvPreview] = useState<CsvPreviewResponse | null>(null);
-  const [previewBusy, setPreviewBusy] = useState(false);
-  const [importBusy, setImportBusy] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  // Import & Custom Settings dialogs
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
 
-  const currentMonthKey = todayYmd.slice(0, 7);
+  const config = configBundle.config;
 
-  async function loadMonth(targetMonth: string, updateUrl = true) {
-    setLoadingMonth(true);
+  async function refreshConfigBundle() {
+    try {
+      const next = await apiFetch<FinanceConfigBundle>("/api/finance/config");
+      setConfigBundle(next);
+    } catch {
+      // ignore silent refresh failure
+    }
+  }
+
+  async function loadMonth(targetMonth: string, updateUrl = true, presetOverride?: FinanceRangePreset) {
+    setLoadingRange(true);
+    setHoveredTrendPoint(null);
+    setRangeMode("month");
     setMonth(targetMonth);
+    setActivePreset(
+      presetOverride ??
+        (targetMonth === currentMonthKey
+          ? "month"
+          : targetMonth === shiftMonthKey(currentMonthKey, -1)
+            ? "last_month"
+            : "month"),
+    );
     if (updateUrl) {
       router.replace(`${pathname}?month=${targetMonth}`, { scroll: false });
     }
@@ -129,21 +192,125 @@ export function FinanceWorkspace({
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "加载月份账单失败");
     } finally {
-      setLoadingMonth(false);
+      setLoadingRange(false);
     }
   }
 
-  const allCategoriesInMonth = useMemo(() => {
-    const set = new Set<string>(EXPENSE_CATEGORIES);
+  async function loadCustomRange(
+    rawStart: string,
+    rawEnd: string,
+    preset: FinanceRangePreset = "custom",
+    updateUrl = true,
+  ) {
+    let s = rawStart;
+    let e = rawEnd;
+    if (!s || !e) return;
+    if (s > e) [s, e] = [e, s];
+
+    setLoadingRange(true);
+    setHoveredTrendPoint(null);
+    setRangeMode("custom");
+    setActivePreset(preset);
+    setStartDate(s);
+    setEndDate(e);
+    if (updateUrl) {
+      router.replace(`${pathname}?startDate=${s}&endDate=${e}`, { scroll: false });
+    }
+    try {
+      const [txList, nextSummary] = await Promise.all([
+        apiFetch<FinanceTransactionItem[]>(
+          `/api/finance/transactions?startDate=${s}&endDate=${e}`,
+        ),
+        apiFetch<FinanceSummaryData>(`/api/finance/summary?startDate=${s}&endDate=${e}`),
+      ]);
+      setTransactions(txList);
+      setSummary(nextSummary);
+      setBudgets([]);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "加载区间账单失败");
+    } finally {
+      setLoadingRange(false);
+    }
+  }
+
+  async function loadAllRange(updateUrl = true) {
+    setLoadingRange(true);
+    setHoveredTrendPoint(null);
+    setRangeMode("all");
+    setActivePreset("all");
+    if (updateUrl) {
+      router.replace(`${pathname}?range=all`, { scroll: false });
+    }
+    try {
+      const [txList, nextSummary] = await Promise.all([
+        apiFetch<FinanceTransactionItem[]>("/api/finance/transactions"),
+        apiFetch<FinanceSummaryData>("/api/finance/summary?all=1"),
+      ]);
+      setTransactions(txList);
+      setSummary(nextSummary);
+      setBudgets([]);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "加载全部账单失败");
+    } finally {
+      setLoadingRange(false);
+    }
+  }
+
+  async function reloadCurrentRange() {
+    if (rangeMode === "all") {
+      await loadAllRange(false);
+    } else if (rangeMode === "custom") {
+      await loadCustomRange(startDate, endDate, activePreset, false);
+    } else {
+      await loadMonth(month, false, activePreset);
+    }
+  }
+
+  function handleSelectPreset(preset: FinanceRangePreset) {
+    if (preset === "month") {
+      void loadMonth(currentMonthKey, true, "month");
+      return;
+    }
+    if (preset === "last_month") {
+      void loadMonth(shiftMonthKey(currentMonthKey, -1), true, "last_month");
+      return;
+    }
+    if (preset === "all") {
+      void loadAllRange(true);
+      return;
+    }
+    if (preset === "custom") {
+      const s = summary.startDate ?? `${month}-01`;
+      const e = summary.endDate ?? todayYmd;
+      void loadCustomRange(s, e, "custom", true);
+      return;
+    }
+    const { startDate: s, endDate: e } = computeRangeForPreset(preset, todayYmd);
+    void loadCustomRange(s, e, preset, true);
+  }
+
+  const allCategoriesInView = useMemo(() => {
+    const set = new Set<string>([
+      ...config.categories.expense,
+      ...config.categories.income,
+      ...config.categories.transfer,
+    ]);
     for (const tx of transactions) set.add(tx.category);
     return [...set];
-  }, [transactions]);
+  }, [config.categories.expense, config.categories.income, config.categories.transfer, transactions]);
+
+  const allAccountsInView = useMemo(() => {
+    const set = new Set<string>(config.accounts);
+    for (const tx of transactions) set.add(tx.accountName);
+    return [...set];
+  }, [config.accounts, transactions]);
 
   const visibleTransactions = useMemo(() => {
     const q = query.trim().toLowerCase();
     return transactions.filter((tx) => {
       if (typeFilter !== "all" && tx.txType !== typeFilter) return false;
       if (categoryFilter && tx.category !== categoryFilter) return false;
+      if (accountFilter && tx.accountName !== accountFilter) return false;
       if (!q) return true;
       return (
         tx.category.toLowerCase().includes(q) ||
@@ -152,24 +319,30 @@ export function FinanceWorkspace({
         (tx.note?.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [categoryFilter, query, transactions, typeFilter]);
+  }, [accountFilter, categoryFilter, query, transactions, typeFilter]);
 
   const maxTrendCents = useMemo(
     () =>
-      summary.monthlyTrend.reduce(
+      summary.trendPoints.reduce(
         (max, item) => Math.max(max, item.incomeCents, item.expenseCents),
         100,
       ),
-    [summary.monthlyTrend],
+    [summary.trendPoints],
   );
 
   function openNewTx() {
     setEditingTx(null);
     setTxType("expense");
     setAmountYuan("");
-    setCategory("餐饮");
-    setAccountName("默认账户");
-    setOccurredOn(month === currentMonthKey ? todayYmd : `${month}-01`);
+    setCategory(config.categories.expense[0] ?? FALLBACK_CATEGORY_BY_TYPE.expense);
+    setAccountName(config.accounts[0] ?? DEFAULT_ACCOUNT_NAME);
+    setOccurredOn(
+      rangeMode === "month"
+        ? month === currentMonthKey
+          ? todayYmd
+          : `${month}-01`
+        : endDate || todayYmd,
+    );
     setCounterparty("");
     setNote("");
     setTxDialogOpen(true);
@@ -200,8 +373,8 @@ export function FinanceWorkspace({
       const payload = {
         txType,
         amountCents,
-        category: category.trim() || "其他",
-        accountName: accountName.trim() || "默认账户",
+        category: category.trim() || FALLBACK_CATEGORY_BY_TYPE[txType],
+        accountName: accountName.trim() || config.accounts[0] || DEFAULT_ACCOUNT_NAME,
         occurredOn,
         counterparty: counterparty.trim() || null,
         note: note.trim() || null,
@@ -220,7 +393,7 @@ export function FinanceWorkspace({
         toast.success("已记一笔");
       }
       setTxDialogOpen(false);
-      await loadMonth(occurredOn.slice(0, 7));
+      await Promise.all([refreshConfigBundle(), reloadCurrentRange()]);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "保存失败");
     } finally {
@@ -235,7 +408,7 @@ export function FinanceWorkspace({
       await apiFetch(`/api/finance/transactions/${deletingTx.id}`, { method: "DELETE" });
       setDeletingTx(null);
       toast.success("记录已删除");
-      await loadMonth(month, false);
+      await Promise.all([refreshConfigBundle(), reloadCurrentRange()]);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "删除失败");
     } finally {
@@ -252,17 +425,18 @@ export function FinanceWorkspace({
     }
     setSavingBudget(true);
     try {
+      const targetMonth = rangeMode === "month" ? month : currentMonthKey;
       await apiFetch("/api/finance/budgets", {
         method: "PUT",
         ...jsonBody({
-          periodKey: month,
+          periodKey: targetMonth,
           category: budgetCategory,
           limitCents: Math.round(parsed * 100),
         }),
       });
       toast.success(parsed === 0 ? "已清除预算" : "预算已更新");
       setBudgetYuan("");
-      await loadMonth(month, false);
+      await loadMonth(targetMonth, rangeMode !== "month");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "保存预算失败");
     } finally {
@@ -270,224 +444,399 @@ export function FinanceWorkspace({
     }
   }
 
-  async function handleSelectCsv(file: File) {
-    setCsvFile(file);
-    setCsvPreview(null);
-    setPreviewBusy(true);
-    try {
-      const form = new FormData();
-      form.append("file", file);
-      form.append("dryRun", "1");
-      const preview = await apiFetch<CsvPreviewResponse>("/api/finance/import/csv", {
-        method: "POST",
-        body: form,
-      });
-      setCsvPreview(preview);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "CSV 解析失败");
-      setCsvFile(null);
-    } finally {
-      setPreviewBusy(false);
+  async function handleImported(result: FinanceImportResult) {
+    setConfigBundle(result.configBundle);
+    if (result.dateRange) {
+      const { minDate, maxDate } = result.dateRange;
+      const inCurrentMonth =
+        rangeMode === "month" && minDate.slice(0, 7) <= month && maxDate.slice(0, 7) >= month;
+      const inCurrentCustom =
+        rangeMode === "custom" && minDate <= endDate && maxDate >= startDate;
+
+      if (rangeMode === "all" || inCurrentMonth || inCurrentCustom) {
+        await reloadCurrentRange();
+      } else if (minDate.slice(0, 7) === maxDate.slice(0, 7)) {
+        await loadMonth(minDate.slice(0, 7), true);
+      } else {
+        await loadCustomRange(minDate, maxDate, "custom", true);
+      }
+    } else {
+      await reloadCurrentRange();
     }
   }
 
-  async function confirmImportCsv() {
-    if (!csvFile) return;
-    setImportBusy(true);
-    try {
-      const form = new FormData();
-      form.append("file", csvFile);
-      const res = await apiFetch<{
-        source: string;
-        imported: number;
-        duplicates: number;
-        skipped: number;
-      }>("/api/finance/import/csv", { method: "POST", body: form });
-      toast.success(
-        `导入完成：新增 ${res.imported} 条，去重 ${res.duplicates} 条，跳过 ${res.skipped} 条`,
-      );
-      setCsvDialogOpen(false);
-      setCsvFile(null);
-      setCsvPreview(null);
-      await loadMonth(month, false);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "导入失败");
-    } finally {
-      setImportBusy(false);
-    }
-  }
+  const categoryPresets = config.categories[txType];
+  const txAccountOptions = config.accounts.includes(accountName)
+    ? config.accounts
+    : [accountName, ...config.accounts];
 
-  const categoryPresets =
-    txType === "income"
-      ? INCOME_CATEGORIES
-      : txType === "transfer"
-        ? TRANSFER_CATEGORIES
-        : EXPENSE_CATEGORIES;
+  const budgetCategoryOptions = [
+    { value: "__all__", label: "本月总预算" },
+    ...config.categories.expense.map((c) => ({ value: c, label: c })),
+  ];
+
+  const isSingleMonth = summary.rangeMode === "month";
+  const avgDailyExpenseCents =
+    summary.dayCount > 0 ? Math.round(summary.monthExpenseCents / summary.dayCount) : 0;
+
+  const displayedCategories = showAllCategories
+    ? summary.expenseByCategory
+    : summary.expenseByCategory.slice(0, 6);
 
   return (
     <div className="fade-up space-y-6">
-      <header className="flex flex-col gap-4 border-b border-line pb-6 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <p className="eyebrow">LIFE · FINANCE</p>
-          <h1 className="display mt-1.5 text-3xl leading-[1.1] sm:text-[2.5rem]">财务账户</h1>
-          <p className="mt-2 text-sm text-muted">
-            记录收支流水、监控分类预算，并支持微信支付 / 支付宝账单 CSV 自动识别去重导入。
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-xl border border-line bg-surface px-1.5 py-1">
-            <button
-              type="button"
-              onClick={() => void loadMonth(shiftMonthKey(month, -1))}
-              className="grid size-7 place-items-center rounded-lg text-muted hover:bg-surface-2 hover:text-ink"
-              aria-label="上一月"
-            >
-              <ChevronLeft className="size-4" />
-            </button>
-            <span className="px-2 font-mono text-sm font-medium tabular-nums text-ink">
-              {loadingMonth ? "加载中…" : month}
-            </span>
-            <button
-              type="button"
-              onClick={() => void loadMonth(shiftMonthKey(month, 1))}
-              className="grid size-7 place-items-center rounded-lg text-muted hover:bg-surface-2 hover:text-ink"
-              aria-label="下一月"
-            >
-              <ChevronRight className="size-4" />
-            </button>
-            {month !== currentMonthKey ? (
-              <button
-                type="button"
-                onClick={() => void loadMonth(currentMonthKey)}
-                className="rounded-md bg-surface-2 px-2 py-0.5 text-xs text-ink-soft hover:text-ink"
-              >
-                本月
-              </button>
-            ) : null}
+      <header className="flex flex-col gap-4 border-b border-line pb-6">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div>
+            <h1 className="display text-3xl leading-[1.1] sm:text-[2.5rem]">财务账户</h1>
+            <p className="mt-2 text-sm text-muted">
+              记录收支流水、自定义账户与分类体系，支持微信 / 支付宝 XLSX 与 CSV 智能映射导入及任意时段统计。
+            </p>
           </div>
 
-          <Button size="sm" variant="outline" onClick={() => setCsvDialogOpen(true)}>
-            <Upload className="size-3.5" />
-            导入 CSV
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => setBudgetDialogOpen(true)}>
-            <PiggyBank className="size-3.5" />
-            月度预算
-          </Button>
-          <Button size="sm" variant="accent" onClick={openNewTx}>
-            <Plus className="size-3.5" />
-            记一笔
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => setSettingsDialogOpen(true)}>
+              <Settings2 className="size-3.5" />
+              自定义设置
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setImportDialogOpen(true)}>
+              <Upload className="size-3.5" />
+              导入账单
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setBudgetDialogOpen(true)}>
+              <PiggyBank className="size-3.5" />
+              月度预算
+            </Button>
+            <Button size="sm" variant="accent" onClick={openNewTx}>
+              <Plus className="size-3.5" />
+              记一笔
+            </Button>
+          </div>
+        </div>
+
+        {/* Date range selector bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {RANGE_PRESET_TABS.map((item) => {
+              const active = activePreset === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => handleSelectPreset(item.key)}
+                  className={cn(
+                    "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                    active
+                      ? "border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--accent)]"
+                      : "border-line bg-surface text-muted hover:text-ink",
+                  )}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {rangeMode === "month" ? (
+              <div className="flex items-center gap-1 rounded-xl border border-line bg-surface px-1.5 py-1">
+                <button
+                  type="button"
+                  onClick={() => void loadMonth(shiftMonthKey(month, -1))}
+                  className="grid size-7 place-items-center rounded-lg text-muted hover:bg-surface-2 hover:text-ink"
+                  aria-label="上一月"
+                >
+                  <ChevronLeft className="size-4" />
+                </button>
+                <span className="px-2 font-mono text-sm font-medium tabular-nums text-ink">
+                  {loadingRange ? "加载中…" : month}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void loadMonth(shiftMonthKey(month, 1))}
+                  className="grid size-7 place-items-center rounded-lg text-muted hover:bg-surface-2 hover:text-ink"
+                  aria-label="下一月"
+                >
+                  <ChevronRight className="size-4" />
+                </button>
+              </div>
+            ) : rangeMode === "custom" ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => {
+                    const nextStart = e.target.value;
+                    if (!nextStart) return;
+                    const nextEnd = nextStart > endDate ? nextStart : endDate;
+                    void loadCustomRange(nextStart, nextEnd, "custom", true);
+                  }}
+                  aria-label="统计开始日期"
+                  className="h-8 w-[138px] text-xs"
+                />
+                <span className="text-xs text-muted">至</span>
+                <Input
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => {
+                    const nextEnd = e.target.value;
+                    if (!nextEnd) return;
+                    const nextStart = nextEnd < startDate ? nextEnd : startDate;
+                    void loadCustomRange(nextStart, nextEnd, "custom", true);
+                  }}
+                  aria-label="统计结束日期"
+                  className="h-8 w-[138px] text-xs"
+                />
+                {loadingRange ? <span className="font-mono text-xs text-muted">加载中…</span> : null}
+              </div>
+            ) : (
+              <span className="rounded-xl border border-line bg-surface px-3 py-1.5 font-mono text-xs text-muted">
+                {loadingRange ? "加载中…" : summary.rangeLabel}
+              </span>
+            )}
+          </div>
         </div>
       </header>
 
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <SummaryCard
-          label="本月支出"
+          label={isSingleMonth ? "本月支出" : "区间支出"}
           value={formatYuan(summary.monthExpenseCents)}
           sub={
-            summary.totalBudgetCents
-              ? `总预算 ${formatYuan(summary.totalBudgetCents)}`
-              : "未设置总预算"
+            isSingleMonth
+              ? summary.totalBudgetCents
+                ? `总预算 ${formatYuan(summary.totalBudgetCents)}`
+                : "未设置总预算"
+              : `日均 ${formatYuan(avgDailyExpenseCents)}（${summary.dayCount} 天）`
           }
           accent="var(--apple-red)"
         />
         <SummaryCard
-          label="本月收入"
+          label={isSingleMonth ? "本月收入" : "区间收入"}
           value={formatYuan(summary.monthIncomeCents)}
-          sub={`${month} 累计`}
+          sub={isSingleMonth ? `${month} 累计` : summary.rangeLabel}
           accent="var(--apple-green)"
         />
         <SummaryCard
-          label="本月结余"
+          label={isSingleMonth ? "本月结余" : "区间净结余"}
           value={formatYuan(summary.monthNetCents, true)}
-          sub={summary.monthNetCents >= 0 ? "现金流为正" : "本月超支"}
+          sub={summary.monthNetCents >= 0 ? "现金流为正" : "该时段支出大于收入"}
           accent="var(--apple-blue)"
         />
-        <SummaryCard
-          label={`${summary.year} 年度净结余`}
-          value={formatYuan(summary.yearNetCents, true)}
-          sub={`支出 ${formatYuan(summary.yearExpenseCents)}`}
-          accent="var(--apple-orange)"
-        />
+        {isSingleMonth ? (
+          <SummaryCard
+            label={`${summary.year} 年度净结余`}
+            value={formatYuan(summary.yearNetCents, true)}
+            sub={`支出 ${formatYuan(summary.yearExpenseCents)}`}
+            accent="var(--apple-orange)"
+          />
+        ) : (
+          <SummaryCard
+            label="区间记账笔数"
+            value={`${summary.txCount} 笔`}
+            sub={`共覆盖 ${summary.dayCount} 天`}
+            accent="var(--apple-orange)"
+          />
+        )}
       </section>
 
       <div className="grid gap-6 lg:grid-cols-[1.15fr_1fr]">
-        {/* Annual 12-month trend */}
+        {/* Adaptive Trend Chart */}
         <section className="surface-card p-5">
-          <div className="flex items-center justify-between border-b border-line pb-3">
-            <div>
-              <p className="eyebrow">{summary.year} CASH FLOW</p>
-              <h2 className="mt-1 text-base font-semibold tracking-tight">年度月度收支趋势</h2>
-            </div>
-            <div className="flex items-center gap-3 text-xs text-muted">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2 rounded-full bg-[var(--apple-green)]" /> 收入
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2 rounded-full bg-[var(--apple-red)]" /> 支出
-              </span>
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+            <h2 className="text-base font-semibold tracking-tight">
+              {isSingleMonth
+                ? `${summary.year} 年度月度收支趋势`
+                : summary.trendGranularity === "day"
+                  ? `每日收支趋势（${summary.dayCount} 天）`
+                  : `月度收支趋势（${summary.trendPoints.length} 个月）`}
+            </h2>
+            {hoveredTrendPoint ? (
+              <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums">
+                <span className="font-medium text-ink">{hoveredTrendPoint.key}</span>
+                <span className="text-[var(--apple-green)]">
+                  收 {formatYuan(hoveredTrendPoint.incomeCents)}
+                </span>
+                <span className="text-[var(--apple-red)]">
+                  支 {formatYuan(hoveredTrendPoint.expenseCents)}
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-3 text-xs text-muted">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-2 rounded-full bg-[var(--apple-green)]" /> 收入
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-2 rounded-full bg-[var(--apple-red)]" /> 支出
+                </span>
+              </div>
+            )}
           </div>
 
-          <div className="mt-5 grid h-44 grid-cols-12 items-end gap-2">
-            {summary.monthlyTrend.map((item) => {
-              const incH = Math.round((item.incomeCents / maxTrendCents) * 100);
-              const expH = Math.round((item.expenseCents / maxTrendCents) * 100);
-              const isCurrent = item.month === month;
-              return (
-                <button
-                  key={item.month}
-                  type="button"
-                  onClick={() => void loadMonth(item.month)}
-                  title={`${item.month}\n收入：${formatYuan(item.incomeCents)}\n支出：${formatYuan(item.expenseCents)}`}
-                  className={cn(
-                    "group flex h-full flex-col items-center justify-end gap-1.5 rounded-lg p-1 transition-colors",
-                    isCurrent ? "bg-surface-2/80" : "hover:bg-surface-2/40",
-                  )}
-                >
-                  <div className="flex w-full flex-1 items-end justify-center gap-1">
-                    <div
-                      className="w-2 rounded-t bg-[var(--apple-green)]/80 transition-all"
-                      style={{ height: `${Math.max(item.incomeCents > 0 ? 6 : 2, incH)}%` }}
-                    />
-                    <div
-                      className="w-2 rounded-t bg-[var(--apple-red)]/80 transition-all"
-                      style={{ height: `${Math.max(item.expenseCents > 0 ? 6 : 2, expH)}%` }}
-                    />
-                  </div>
-                  <span
-                    className={cn(
-                      "font-mono text-[11px]",
-                      isCurrent ? "font-semibold text-[var(--accent)]" : "text-muted",
-                    )}
+          {summary.trendPoints.length === 0 ? (
+            <p className="py-16 text-center text-xs text-muted">当前时间段暂无收支数据</p>
+          ) : (() => {
+            const points = summary.trendPoints;
+            const len = points.length;
+            const needsScroll = len > 45;
+            const gapClass = len <= 14 ? "gap-1.5" : len <= 32 ? "gap-0.5" : "gap-[2px]";
+            const barWidthClass =
+              len <= 14 ? "w-2" : len <= 32 ? "w-1 sm:w-1.5" : "w-1";
+
+            // Sample at most 6 evenly spaced axis labels (always including first & last) when dense
+            const sampledAxisLabels: FinanceTrendPoint[] = [];
+            if (len > 12) {
+              const tickCount = 6;
+              const seenIdx = new Set<number>();
+              for (let i = 0; i < tickCount; i += 1) {
+                const idx = Math.round((i * (len - 1)) / (tickCount - 1));
+                if (!seenIdx.has(idx)) {
+                  seenIdx.add(idx);
+                  sampledAxisLabels.push(points[idx]!);
+                }
+              }
+            }
+
+            return (
+              <div className={cn("mt-5", needsScroll && "overflow-x-auto pb-1")}>
+                <div className={cn(needsScroll && "min-w-[720px]")}>
+                  <div
+                    className={cn("grid h-40 items-end", gapClass)}
+                    style={{
+                      gridTemplateColumns: `repeat(${len}, minmax(${needsScroll ? "14px" : "0px"}, 1fr))`,
+                    }}
                   >
-                    {Number(item.month.slice(5))}月
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                    {points.map((item) => {
+                      const incH = Math.round((item.incomeCents / maxTrendCents) * 100);
+                      const expH = Math.round((item.expenseCents / maxTrendCents) * 100);
+                      const isCurrent = isSingleMonth && item.clickableMonth === month;
+                      const isHovered = hoveredTrendPoint?.key === item.key;
+                      const interactive = Boolean(item.clickableMonth);
+
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          disabled={!interactive}
+                          onMouseEnter={() => setHoveredTrendPoint(item)}
+                          onMouseLeave={() => setHoveredTrendPoint((prev) => (prev?.key === item.key ? null : prev))}
+                          onClick={() => {
+                            if (item.clickableMonth) void loadMonth(item.clickableMonth);
+                          }}
+                          title={`${item.key}\n收入：${formatYuan(item.incomeCents)}\n支出：${formatYuan(item.expenseCents)}`}
+                          className={cn(
+                            "group flex h-full min-w-0 flex-col items-center justify-end rounded-t-md py-0.5 transition-colors",
+                            interactive ? "cursor-pointer" : "cursor-default",
+                            isCurrent
+                              ? "bg-surface-2/80"
+                              : isHovered
+                                ? "bg-surface-2/60"
+                                : "hover:bg-surface-2/40",
+                          )}
+                        >
+                          <div className="flex w-full flex-1 items-end justify-center gap-[2px]">
+                            <div
+                              className={cn(
+                                "rounded-t transition-all",
+                                barWidthClass,
+                                item.incomeCents > 0
+                                  ? "bg-[var(--apple-green)]/85"
+                                  : "h-[2px] bg-[var(--apple-green)]/25",
+                              )}
+                              style={
+                                item.incomeCents > 0
+                                  ? { height: `${Math.max(6, incH)}%` }
+                                  : undefined
+                              }
+                            />
+                            <div
+                              className={cn(
+                                "rounded-t transition-all",
+                                barWidthClass,
+                                item.expenseCents > 0
+                                  ? "bg-[var(--apple-red)]/85"
+                                  : "h-[2px] bg-[var(--apple-red)]/25",
+                              )}
+                              style={
+                                item.expenseCents > 0
+                                  ? { height: `${Math.max(6, expH)}%` }
+                                  : undefined
+                              }
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* X-axis tick row */}
+                  {len <= 12 ? (
+                    <div
+                      className={cn("mt-1.5 grid border-t border-line/60 pt-2", gapClass)}
+                      style={{
+                        gridTemplateColumns: `repeat(${len}, minmax(0px, 1fr))`,
+                      }}
+                    >
+                      {points.map((item) => {
+                        const isCurrent = isSingleMonth && item.clickableMonth === month;
+                        return (
+                          <span
+                            key={`lbl-${item.key}`}
+                            className={cn(
+                              "truncate text-center font-mono text-[11px]",
+                              isCurrent ? "font-semibold text-[var(--accent)]" : "text-muted",
+                            )}
+                          >
+                            {item.label}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="mt-1.5 flex items-center justify-between border-t border-line/60 px-0.5 pt-2 font-mono text-[11px] text-muted">
+                      {sampledAxisLabels.map((item) => (
+                        <span key={`lbl-${item.key}`} className="whitespace-nowrap">
+                          {item.label}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
         </section>
 
         {/* Category breakdown + budgets */}
         <section className="surface-card p-5">
           <div className="flex items-center justify-between border-b border-line pb-3">
-            <div>
-              <p className="eyebrow">CATEGORY & BUDGET</p>
-              <h2 className="mt-1 text-base font-semibold tracking-tight">分类支出与预算</h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => setBudgetDialogOpen(true)}
-              className="text-xs font-medium text-[var(--accent)] hover:underline"
-            >
-              配置预算
-            </button>
+            <h2 className="text-base font-semibold tracking-tight">
+              {isSingleMonth ? "分类支出与预算" : "区间分类支出占比"}
+            </h2>
+            {isSingleMonth ? (
+              <button
+                type="button"
+                onClick={() => setBudgetDialogOpen(true)}
+                className="text-xs font-medium text-[var(--accent)] hover:underline"
+              >
+                配置预算
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void loadMonth(currentMonthKey, true, "month")}
+                className="text-xs font-medium text-[var(--accent)] hover:underline"
+              >
+                切回本月预算
+              </button>
+            )}
           </div>
 
-          {summary.totalBudgetCents ? (
+          {!isSingleMonth ? (
+            <p className="mt-3 rounded-lg border border-line bg-surface-2/40 px-3 py-2 text-[11px] text-muted">
+              当前为指定时间段汇总视图，月度预算对比仅在单月模式下展示。
+            </p>
+          ) : summary.totalBudgetCents ? (
             <div className="mt-3 rounded-xl border border-line bg-surface-2/40 p-3">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-medium text-ink">本月总预算执行</span>
@@ -510,29 +859,47 @@ export function FinanceWorkspace({
             </div>
           ) : null}
 
-          {summary.expenseByCategory.length > 0 ? (
-            <ul className="mt-3 space-y-2.5">
-              {summary.expenseByCategory.slice(0, 6).map((row) => {
-                const over = row.budgetCents !== null && row.amountCents > row.budgetCents;
-                const maxVal = row.budgetCents ?? Math.max(summary.monthExpenseCents, 1);
-                return (
-                  <li key={row.category} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-ink">{row.category}</span>
-                      <span className={cn("font-mono tabular-nums", over ? "text-[var(--apple-red)]" : "text-muted")}>
-                        {formatYuan(row.amountCents)}
-                        {row.budgetCents !== null
-                          ? ` / ${formatYuan(row.budgetCents)}`
-                          : ` (${row.pct}%)`}
-                      </span>
-                    </div>
-                    <Progress value={row.amountCents} max={maxVal} />
-                  </li>
-                );
-              })}
-            </ul>
+          {displayedCategories.length > 0 ? (
+            <>
+              <ul className="mt-3 space-y-2.5">
+                {displayedCategories.map((row) => {
+                  const over = row.budgetCents !== null && row.amountCents > row.budgetCents;
+                  const maxVal = row.budgetCents ?? Math.max(summary.monthExpenseCents, 1);
+                  return (
+                    <li key={row.category} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-ink">{row.category}</span>
+                        <span
+                          className={cn(
+                            "font-mono tabular-nums",
+                            over ? "text-[var(--apple-red)]" : "text-muted",
+                          )}
+                        >
+                          {formatYuan(row.amountCents)}
+                          {row.budgetCents !== null
+                            ? ` / ${formatYuan(row.budgetCents)}`
+                            : ` (${row.pct}%)`}
+                        </span>
+                      </div>
+                      <Progress value={row.amountCents} max={maxVal} />
+                    </li>
+                  );
+                })}
+              </ul>
+              {summary.expenseByCategory.length > 6 ? (
+                <button
+                  type="button"
+                  onClick={() => setShowAllCategories((v) => !v)}
+                  className="mt-3 text-xs text-muted hover:text-ink"
+                >
+                  {showAllCategories
+                    ? "收起分类列表"
+                    : `查看全部分类（共 ${summary.expenseByCategory.length} 项）`}
+                </button>
+              ) : null}
+            </>
           ) : (
-            <p className="py-10 text-center text-xs text-muted">本月暂无支出记录</p>
+            <p className="py-10 text-center text-xs text-muted">该时间段暂无支出记录</p>
           )}
         </section>
       </div>
@@ -565,6 +932,17 @@ export function FinanceWorkspace({
               />
             </div>
             <Select
+              value={accountFilter}
+              onChange={setAccountFilter}
+              size="sm"
+              className="w-[132px]"
+              aria-label="按账户筛选"
+              options={[
+                { value: "", label: "全部账户" },
+                ...allAccountsInView.map((a) => ({ value: a, label: a })),
+              ]}
+            />
+            <Select
               value={categoryFilter}
               onChange={setCategoryFilter}
               size="sm"
@@ -572,7 +950,7 @@ export function FinanceWorkspace({
               aria-label="按分类筛选"
               options={[
                 { value: "", label: "全部分类" },
-                ...allCategoriesInMonth.map((c) => ({ value: c, label: c })),
+                ...allCategoriesInView.map((c) => ({ value: c, label: c })),
               ]}
             />
           </div>
@@ -582,7 +960,7 @@ export function FinanceWorkspace({
           <EmptyState
             icon={<FileSpreadsheet className="size-8" />}
             title="当前筛选下暂无流水"
-            description="可点击右上角「记一笔」手工录入，或导入微信/支付宝账单 CSV。"
+            description="可点击右上角「记一笔」手工录入，或导入微信/支付宝账单（XLSX / CSV）。"
           />
         ) : (
           <div className="surface-card divide-y divide-line overflow-hidden">
@@ -612,11 +990,7 @@ export function FinanceWorkspace({
                       <p className="truncate text-xs text-muted">
                         {tx.accountName}
                         {tx.note && tx.counterparty ? ` · ${tx.note}` : ""}
-                        {tx.source === "wechat_csv"
-                          ? " · 微信导入"
-                          : tx.source === "alipay_csv"
-                            ? " · 支付宝导入"
-                            : ""}
+                        {formatSourceTag(tx.source)}
                       </p>
                     </div>
                   </div>
@@ -670,9 +1044,7 @@ export function FinanceWorkspace({
                   type="button"
                   onClick={() => {
                     setTxType(t);
-                    setCategory(
-                      t === "income" ? "工资奖金" : t === "transfer" ? "转账理财" : "餐饮",
-                    );
+                    setCategory(config.categories[t][0] ?? FALLBACK_CATEGORY_BY_TYPE[t]);
                   }}
                   className={cn(
                     "rounded-xl border py-2 text-xs font-medium transition-colors",
@@ -741,10 +1113,10 @@ export function FinanceWorkspace({
               <div className="space-y-1.5">
                 <Label>账户</Label>
                 <Select
-                  value={ACCOUNT_PRESETS.includes(accountName as (typeof ACCOUNT_PRESETS)[number]) ? accountName : "默认账户"}
+                  value={accountName}
                   onChange={setAccountName}
                   size="sm"
-                  options={ACCOUNT_PRESETS.map((a) => ({ value: a, label: a }))}
+                  options={txAccountOptions.map((a) => ({ value: a, label: a }))}
                 />
               </div>
               <div className="space-y-1.5">
@@ -785,9 +1157,12 @@ export function FinanceWorkspace({
 
       {/* Budget Modal */}
       <Dialog open={budgetDialogOpen} onOpenChange={setBudgetDialogOpen}>
-        <DialogContent title={`设置 ${month} 月度预算`}>
+        <DialogContent title={`设置 ${rangeMode === "month" ? month : currentMonthKey} 月度预算`}>
           <div className="space-y-4">
-            <form onSubmit={submitBudget} className="space-y-3 rounded-xl border border-line bg-surface-2/40 p-3.5">
+            <form
+              onSubmit={submitBudget}
+              className="space-y-3 rounded-xl border border-line bg-surface-2/40 p-3.5"
+            >
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label>预算范围</Label>
@@ -795,10 +1170,7 @@ export function FinanceWorkspace({
                     value={budgetCategory}
                     onChange={setBudgetCategory}
                     size="sm"
-                    options={[
-                      { value: "__all__", label: "本月总预算" },
-                      ...EXPENSE_CATEGORIES.map((c) => ({ value: c, label: c })),
-                    ]}
+                    options={budgetCategoryOptions}
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -838,96 +1210,22 @@ export function FinanceWorkspace({
         </DialogContent>
       </Dialog>
 
-      {/* CSV Import Modal */}
-      <Dialog open={csvDialogOpen} onOpenChange={setCsvDialogOpen}>
-        <DialogContent title="导入微信支付 / 支付宝账单 CSV">
-          <div className="space-y-4">
-            <p className="text-xs leading-relaxed text-muted">
-              支持微信支付（UTF-8）与支付宝（GB18030/UTF-8）导出的原始账单 CSV。系统会自动跳过表头说明、过滤退款/关闭订单，并基于交易指纹自动去重。
-            </p>
+      <FinanceImportDialog
+        open={importDialogOpen}
+        onOpenChange={setImportDialogOpen}
+        config={config}
+        onImported={(res) => void handleImported(res)}
+      />
 
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".csv,text/csv"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (file) void handleSelectCsv(file);
-              }}
-            />
-
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full"
-              disabled={previewBusy}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              {previewBusy ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Upload className="size-4" />
-              )}
-              {csvFile ? `已选：${csvFile.name}` : "选择 CSV 文件并预览"}
-            </Button>
-
-            {csvPreview ? (
-              <div className="space-y-3 rounded-xl border border-line bg-surface-2/40 p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-medium text-ink">
-                    识别平台：{csvPreview.source === "wechat_csv" ? "微信支付账单" : "支付宝账单"}
-                  </span>
-                  <span className="font-mono text-muted">
-                    有效 {csvPreview.totalParsed} 条 · 跳过 {csvPreview.skippedCount} 条
-                  </span>
-                </div>
-                <ul className="max-h-48 divide-y divide-line overflow-y-auto rounded-lg border border-line bg-surface">
-                  {csvPreview.preview.map((row, idx) => (
-                    <li key={idx} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium text-ink">
-                          {row.counterparty || row.note || row.category}
-                        </p>
-                        <p className="font-mono text-[11px] text-muted">
-                          {row.occurredOn} · {row.category}
-                        </p>
-                      </div>
-                      <span className="shrink-0 font-mono font-medium tabular-nums">
-                        {TX_TYPE_META[row.txType].sign}
-                        {formatYuan(row.amountCents)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <div className="flex justify-end gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setCsvFile(null);
-                      setCsvPreview(null);
-                    }}
-                  >
-                    重选
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="accent"
-                    loading={importBusy}
-                    onClick={() => void confirmImportCsv()}
-                  >
-                    确认导入 {csvPreview.totalParsed} 条
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-          </div>
-        </DialogContent>
-      </Dialog>
+      <FinanceSettingsDialog
+        open={settingsDialogOpen}
+        onOpenChange={setSettingsDialogOpen}
+        bundle={configBundle}
+        onConfigUpdated={(next) => {
+          setConfigBundle(next);
+          void reloadCurrentRange();
+        }}
+      />
 
       <ConfirmDialog
         open={Boolean(deletingTx)}
@@ -937,10 +1235,14 @@ export function FinanceWorkspace({
         onConfirm={() => void confirmDeleteTx()}
         loading={deleteBusy}
         title="删除这条账单记录？"
-        description="删除后无法恢复，并会重新计算本月统计与预算进度。"
+        description="删除后无法恢复，并会重新计算当前时段统计与预算进度。"
       />
     </div>
   );
+}
+
+function endDateFallback(initialEndDate: string, todayYmd: string): string {
+  return initialEndDate || todayYmd;
 }
 
 function SummaryCard({

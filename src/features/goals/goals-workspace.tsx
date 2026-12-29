@@ -86,6 +86,11 @@ export function GoalsWorkspace({
   const [areaDesc, setAreaDesc] = useState("");
   const [areaColor, setAreaColor] = useState<string>("#007AFF");
   const [savingArea, setSavingArea] = useState(false);
+  const [editingAreaId, setEditingAreaId] = useState<string | null>(null);
+  const [editAreaName, setEditAreaName] = useState("");
+  const [editAreaDesc, setEditAreaDesc] = useState("");
+  const [editAreaColor, setEditAreaColor] = useState<string>("#007AFF");
+  const [updatingArea, setUpdatingArea] = useState(false);
 
   // Inline KR creation per goal card
   const [addingKrGoalId, setAddingKrGoalId] = useState<string | null>(null);
@@ -230,6 +235,44 @@ export function GoalsWorkspace({
     }
   }
 
+  function startEditFocusArea(area: FocusAreaItem) {
+    setEditingAreaId(area.id);
+    setEditAreaName(area.name);
+    setEditAreaDesc(area.description ?? "");
+    setEditAreaColor(area.color);
+  }
+
+  function cancelEditFocusArea() {
+    setEditingAreaId(null);
+  }
+
+  async function updateFocusArea(event: React.FormEvent) {
+    event.preventDefault();
+    if (!editingAreaId || !editAreaName.trim()) return;
+    setUpdatingArea(true);
+    try {
+      const updated = await apiFetch<FocusAreaItem>(`/api/focus-areas/${editingAreaId}`, {
+        method: "PATCH",
+        ...jsonBody({
+          name: editAreaName.trim(),
+          description: editAreaDesc.trim() || null,
+          color: editAreaColor,
+        }),
+      });
+      setAreas((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+      setGoals((prev) =>
+        prev.map((g) => (g.areaId === updated.id ? { ...g, area: updated } : g)),
+      );
+      setEditingAreaId(null);
+      toast.success("专注领域已更新");
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "更新专注领域失败");
+    } finally {
+      setUpdatingArea(false);
+    }
+  }
+
   async function deleteFocusArea(id: string) {
     try {
       await apiFetch(`/api/focus-areas/${id}`, { method: "DELETE" });
@@ -237,6 +280,7 @@ export function GoalsWorkspace({
       setGoals((prev) =>
         prev.map((g) => (g.areaId === id ? { ...g, areaId: null, area: null } : g)),
       );
+      if (editingAreaId === id) setEditingAreaId(null);
       if (areaFilter === id) setAreaFilter("all");
       toast.success("已移除专注领域");
       router.refresh();
@@ -313,8 +357,7 @@ export function GoalsWorkspace({
     <div className="fade-up space-y-6">
       <header className="flex flex-col gap-4 border-b border-line pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="eyebrow">GROWTH · OKR</p>
-          <h1 className="display mt-1.5 text-3xl leading-[1.1] sm:text-[2.5rem]">目标力与 OKR</h1>
+          <h1 className="display text-3xl leading-[1.1] sm:text-[2.5rem]">目标力与 OKR</h1>
           <p className="mt-2 text-sm text-muted">
             以专注领域为骨架，用可衡量的关键结果（KR）与行动项目推进长期目标。
           </p>
@@ -816,7 +859,13 @@ export function GoalsWorkspace({
       </Dialog>
 
       {/* Focus Area Manager Modal */}
-      <Dialog open={areaDialogOpen} onOpenChange={setAreaDialogOpen}>
+      <Dialog
+        open={areaDialogOpen}
+        onOpenChange={(open) => {
+          setAreaDialogOpen(open);
+          if (!open) setEditingAreaId(null);
+        }}
+      >
         <DialogContent title="管理专注领域">
           <div className="space-y-5">
             <form onSubmit={createFocusArea} className="space-y-3 rounded-xl border border-line bg-surface-2/40 p-3.5">
@@ -862,31 +911,110 @@ export function GoalsWorkspace({
             </form>
 
             {areas.length > 0 ? (
-              <ul className="max-h-64 divide-y divide-line overflow-y-auto rounded-xl border border-line">
-                {areas.map((area) => (
-                  <li key={area.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span
-                        className="size-3 shrink-0 rounded-full"
-                        style={{ backgroundColor: area.color }}
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-ink">{area.name}</p>
-                        {area.description ? (
-                          <p className="truncate text-xs text-muted">{area.description}</p>
-                        ) : null}
+              <ul className="max-h-80 divide-y divide-line overflow-y-auto rounded-xl border border-line">
+                {areas.map((area) =>
+                  editingAreaId === area.id ? (
+                    <li key={area.id} className="bg-surface-2/35 p-3">
+                      <form
+                        onSubmit={updateFocusArea}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") {
+                            e.stopPropagation();
+                            cancelEditFocusArea();
+                          }
+                        }}
+                        className="space-y-2.5"
+                      >
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <Input
+                            autoFocus
+                            value={editAreaName}
+                            onChange={(e) => setEditAreaName(e.target.value)}
+                            placeholder="领域名称（如：健康）"
+                          />
+                          <Input
+                            value={editAreaDesc}
+                            onChange={(e) => setEditAreaDesc(e.target.value)}
+                            placeholder="简短描述（可选）"
+                          />
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            {AREA_COLOR_PRESETS.map((c) => (
+                              <button
+                                key={c.value}
+                                type="button"
+                                onClick={() => setEditAreaColor(c.value)}
+                                title={c.label}
+                                className={cn(
+                                  "size-4.5 rounded-full transition-transform",
+                                  editAreaColor === c.value &&
+                                    "scale-110 ring-2 ring-ink ring-offset-2 ring-offset-surface",
+                                )}
+                                style={{ backgroundColor: c.value }}
+                                aria-label={c.label}
+                              />
+                            ))}
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={cancelEditFocusArea}
+                            >
+                              取消
+                            </Button>
+                            <Button
+                              type="submit"
+                              size="sm"
+                              variant="accent"
+                              loading={updatingArea}
+                              disabled={!editAreaName.trim()}
+                            >
+                              <Check className="size-3.5" /> 保存
+                            </Button>
+                          </div>
+                        </div>
+                      </form>
+                    </li>
+                  ) : (
+                    <li key={area.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span
+                          className="size-3 shrink-0 rounded-full"
+                          style={{ backgroundColor: area.color }}
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-ink">{area.name}</p>
+                          {area.description ? (
+                            <p className="truncate text-xs text-muted">{area.description}</p>
+                          ) : null}
+                        </div>
                       </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void deleteFocusArea(area.id)}
-                      className="text-muted transition-colors hover:text-[var(--apple-red)]"
-                      aria-label={`删除 ${area.name}`}
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  </li>
-                ))}
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => startEditFocusArea(area)}
+                          className="grid size-7 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+                          aria-label={`编辑 ${area.name}`}
+                          title="编辑"
+                        >
+                          <Edit3 className="size-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void deleteFocusArea(area.id)}
+                          className="grid size-7 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-[var(--apple-red)]"
+                          aria-label={`删除 ${area.name}`}
+                          title="删除"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      </div>
+                    </li>
+                  ),
+                )}
               </ul>
             ) : (
               <p className="py-4 text-center text-xs text-muted">

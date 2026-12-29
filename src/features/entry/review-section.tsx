@@ -111,10 +111,7 @@ export function ReviewSection({
   return (
     <div>
       <div className="flex items-center justify-between">
-        <div>
-          <p className="eyebrow">REVIEW</p>
-          <h2 className="display mt-1 text-2xl">感想</h2>
-        </div>
+        <h2 className="display text-2xl">感想</h2>
         <Button size="sm" variant="outline" onClick={() => setComposing((value) => !value)}>
           <PenLine className="size-3.5" />
           {composing ? "收起" : "写点什么"}

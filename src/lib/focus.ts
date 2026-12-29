@@ -9,6 +9,12 @@ import type {
   FocusSessionStatus,
   ShopReward,
 } from "@/db/schema";
+import {
+  calculateFocusCoinsWithConfig,
+  DEFAULT_FOCUS_COIN_CONFIG,
+  type FocusCoinConfig,
+} from "@/lib/focus-config";
+import { getFocusCoinConfig } from "@/lib/settings";
 import { toDateOnly, todayISO } from "@/lib/utils";
 import type {
   coinAdjustSchema,
@@ -59,12 +65,9 @@ export interface FocusProjectOption {
 export function calculateFocusCoins(
   durationMin: number,
   status: FocusSessionStatus,
+  config: FocusCoinConfig = DEFAULT_FOCUS_COIN_CONFIG,
 ): number {
-  const safeMin = Math.max(0, Math.round(durationMin));
-  if (status === "completed") {
-    return Math.max(1, safeMin);
-  }
-  return safeMin >= 10 ? Math.floor(safeMin * 0.5) : 0;
+  return calculateFocusCoinsWithConfig(durationMin, status, config);
 }
 
 function shiftYmd(ymd: string, deltaDays: number): string {
@@ -145,7 +148,8 @@ export async function recordFocusSession(
     throw new FocusServiceError("VALIDATION_ERROR", "结束时间不能早于开始时间", 400);
   }
 
-  const coinsEarned = calculateFocusCoins(input.durationMin, input.status);
+  const coinConfig = await getFocusCoinConfig(db);
+  const coinsEarned = calculateFocusCoins(input.durationMin, input.status, coinConfig);
 
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${COIN_LEDGER_ADVISORY_LOCK_KEY})`);
@@ -439,9 +443,10 @@ export async function getFocusOverview(
   summary: FocusSummary;
   tasks: FocusTaskOption[];
   projects: FocusProjectOption[];
+  config: FocusCoinConfig;
 }> {
   const db = dbOverride ?? (await getDb());
-  const [sessions, rewards, ledger, summary, tasks, projects] = await Promise.all([
+  const [sessions, rewards, ledger, summary, tasks, projects, config] = await Promise.all([
     listFocusSessions(50, db),
     listShopRewards(true, db),
     listCoinLedger(60, db),
@@ -466,7 +471,8 @@ export async function getFocusOverview(
       .where(inArray(schema.projects.status, ["planned", "active"]))
       .orderBy(desc(schema.projects.updatedAt))
       .limit(40),
+    getFocusCoinConfig(db),
   ]);
 
-  return { sessions, rewards, ledger, summary, tasks, projects };
+  return { sessions, rewards, ledger, summary, tasks, projects, config };
 }

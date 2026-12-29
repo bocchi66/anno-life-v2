@@ -415,8 +415,7 @@ export function SettingsView({
   return (
     <div className="fade-up mx-auto max-w-4xl space-y-8">
       <header className="border-b border-line pb-6">
-        <p className="eyebrow">SETTINGS · WORKBENCH & ARCHIVE</p>
-        <h1 className="display mt-1.5 text-3xl leading-[1.1] sm:text-[2.5rem]">设置</h1>
+        <h1 className="display text-3xl leading-[1.1] sm:text-[2.5rem]">设置</h1>
         <p className="mt-2 text-[15px] text-muted">
           管理工作台外观与导航偏好、兴趣档案数据源、账户安全与全量数据备份。
         </p>

@@ -34,6 +34,24 @@ import {
   type HabitOverviewStatsData,
 } from "./types";
 
+const HEATMAP_WEEKDAYS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"] as const;
+
+type HeatCellData = HabitOverviewStatsData["heatmap"][number];
+
+function weekdayMondayIndex(ymd: string): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return 0;
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return (dt.getUTCDay() + 6) % 7;
+}
+
+function formatShortDateLabel(ymd: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return ymd;
+  const weekday = HEATMAP_WEEKDAYS[weekdayMondayIndex(ymd)] ?? "";
+  return `${Number(m[2])}月${Number(m[3])}日 ${weekday}`;
+}
+
 function heatCellOpacity(completed: number, total: number): number {
   if (total <= 0 || completed <= 0) return 0;
   const ratio = completed / total;
@@ -76,6 +94,7 @@ export function HabitsWorkspace({
 
   const [deletingHabit, setDeletingHabit] = useState<HabitItem | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [hoveredCell, setHoveredCell] = useState<HeatCellData | null>(null);
 
   const visibleHabits = useMemo(() => {
     return habits.filter((h) => {
@@ -109,13 +128,115 @@ export function HabitsWorkspace({
     [activeHabits],
   );
 
-  const heatColumns = useMemo(() => {
-    const cols: Array<HabitOverviewStatsData["heatmap"]> = [];
-    for (let i = 0; i < stats.heatmap.length; i += 7) {
-      cols.push(stats.heatmap.slice(i, i + 7));
+  const heatModel = useMemo(() => {
+    const cells = stats.heatmap;
+    if (cells.length === 0) {
+      return {
+        columns: [] as Array<{
+          key: string;
+          cells: Array<HeatCellData | null>;
+          monthLabel: string;
+          rangeLabel: string;
+          checkIns: number;
+          activeDays: number;
+          fullDays: number;
+          totalDays: number;
+        }>,
+        activeDays: 0,
+        fullDays: 0,
+        totalCheckIns: 0,
+        maxWeekCheckIns: 1,
+        todayCell: null as HeatCellData | null,
+        dateRangeLabel: "",
+      };
     }
-    return cols;
-  }, [stats.heatmap]);
+
+    const firstWeekday = weekdayMondayIndex(cells[0]!.date);
+    const padded: Array<HeatCellData | null> = [
+      ...Array.from({ length: firstWeekday }, () => null),
+      ...cells,
+    ];
+    while (padded.length % 7 !== 0) {
+      padded.push(null);
+    }
+
+    const rawColumns: Array<Array<HeatCellData | null>> = [];
+    for (let i = 0; i < padded.length; i += 7) {
+      rawColumns.push(padded.slice(i, i + 7));
+    }
+
+    let activeDays = 0;
+    let fullDays = 0;
+    let totalCheckIns = 0;
+    let maxWeekCheckIns = 1;
+    let todayCell: HeatCellData | null = cells[cells.length - 1] ?? null;
+
+    for (const c of cells) {
+      totalCheckIns += c.count;
+      if (c.completedHabits > 0 || c.count > 0) activeDays += 1;
+      if (c.totalHabits > 0 && c.completedHabits >= c.totalHabits) fullDays += 1;
+      if (c.date === todayYmd) todayCell = c;
+    }
+
+    const columns = rawColumns.map((colCells, colIdx) => {
+      const valid = colCells.filter((c): c is HeatCellData => c !== null);
+      const firstInCol = valid[0];
+      const lastInCol = valid[valid.length - 1];
+      const monthStart = valid.find((c) => c.date.endsWith("-01"));
+
+      let monthLabel = "";
+      if (monthStart) {
+        monthLabel = `${Number(monthStart.date.slice(5, 7))}月`;
+      } else if (colIdx === 0 && firstInCol) {
+        const nextValid = rawColumns[1]?.filter((c): c is HeatCellData => c !== null) ?? [];
+        const nextHasMonthStart = nextValid.some((c) => c.date.endsWith("-01"));
+        if (!nextHasMonthStart) {
+          monthLabel = `${Number(firstInCol.date.slice(5, 7))}月`;
+        }
+      }
+
+      let checkIns = 0;
+      let colActiveDays = 0;
+      let colFullDays = 0;
+      for (const c of valid) {
+        checkIns += c.count;
+        if (c.completedHabits > 0 || c.count > 0) colActiveDays += 1;
+        if (c.totalHabits > 0 && c.completedHabits >= c.totalHabits) colFullDays += 1;
+      }
+      if (checkIns > maxWeekCheckIns) maxWeekCheckIns = checkIns;
+
+      const rangeLabel =
+        firstInCol && lastInCol
+          ? `${firstInCol.date.slice(5).replace("-", "/")}–${lastInCol.date.slice(5).replace("-", "/")}`
+          : "";
+
+      return {
+        key: firstInCol?.date ?? `col-${colIdx}`,
+        cells: colCells,
+        monthLabel,
+        rangeLabel,
+        checkIns,
+        activeDays: colActiveDays,
+        fullDays: colFullDays,
+        totalDays: valid.length,
+      };
+    });
+
+    const firstDate = cells[0]!.date.slice(5).replace("-", "/");
+    const lastDate = cells[cells.length - 1]!.date.slice(5).replace("-", "/");
+
+    return {
+      columns,
+      activeDays,
+      fullDays,
+      totalCheckIns,
+      maxWeekCheckIns,
+      todayCell,
+      dateRangeLabel: `${firstDate} ~ ${lastDate}`,
+    };
+  }, [stats.heatmap, todayYmd]);
+
+  const activeHeatCell = hoveredCell ?? heatModel.todayCell;
 
   async function refreshStats() {
     try {
@@ -290,8 +411,7 @@ export function HabitsWorkspace({
     <div className="fade-up space-y-6">
       <header className="flex flex-col gap-4 border-b border-line pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="eyebrow">GROWTH · HABITS</p>
-          <h1 className="display mt-1.5 text-3xl leading-[1.1] sm:text-[2.5rem]">习惯打卡</h1>
+          <h1 className="display text-3xl leading-[1.1] sm:text-[2.5rem]">习惯打卡</h1>
           <p className="mt-2 text-sm text-muted">
             跟踪日常微习惯、连续记录 Streak 与近 12 周稳定度。
           </p>
@@ -312,16 +432,18 @@ export function HabitsWorkspace({
 
       <section className="surface-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p className="eyebrow">12-WEEK CONSISTENCY</p>
-            <h2 className="mt-1 text-base font-semibold tracking-tight">近 12 周打卡热力图</h2>
+          <div className="flex flex-wrap items-baseline gap-2">
+            <h2 className="text-base font-semibold tracking-tight">近 12 周打卡热力图</h2>
+            {heatModel.dateRangeLabel ? (
+              <span className="font-mono text-xs text-muted">{heatModel.dateRangeLabel}</span>
+            ) : null}
           </div>
           <div className="flex items-center gap-1.5 text-[11px] text-muted">
             <span>少</span>
             {[0, 0.28, 0.55, 0.78, 1].map((lvl, idx) => (
               <span
                 key={idx}
-                className="size-3 rounded-[3px] border border-line/60"
+                className="size-3.5 rounded-[4px] border border-line/60"
                 style={{
                   backgroundColor:
                     lvl === 0
@@ -334,31 +456,166 @@ export function HabitsWorkspace({
           </div>
         </div>
 
-        <div className="mt-4 overflow-x-auto pb-1">
-          <div className="inline-grid grid-flow-col gap-1.5">
-            {heatColumns.map((col, colIdx) => (
-              <div key={colIdx} className="grid grid-rows-7 gap-1.5">
-                {col.map((cell) => {
-                  const op = heatCellOpacity(cell.completedHabits, cell.totalHabits);
+        <div className="mt-4 grid gap-6 xl:grid-cols-[auto_minmax(280px,1fr)] xl:items-stretch">
+          <div className="min-w-0 overflow-x-auto">
+            <div className="inline-flex flex-col gap-1.5 p-1.5">
+              {/* Month labels aligned with columns */}
+              <div className="flex items-center gap-2">
+                <span className="w-8 shrink-0" aria-hidden />
+                <div className="grid grid-flow-col gap-1.5 sm:gap-2">
+                  {heatModel.columns.map((col) => (
+                    <span
+                      key={`month-${col.key}`}
+                      className="w-5 text-left font-mono text-[11px] whitespace-nowrap text-muted sm:w-6 xl:w-7"
+                    >
+                      {col.monthLabel}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Weekday axis + heatmap grid */}
+              <div className="flex items-start gap-2">
+                <div className="grid w-8 shrink-0 grid-rows-7 gap-1.5 sm:gap-2">
+                  {HEATMAP_WEEKDAYS.map((label) => (
+                    <span
+                      key={label}
+                      className="flex h-5 items-center text-[11px] text-muted sm:h-6 xl:h-7"
+                    >
+                      {label}
+                    </span>
+                  ))}
+                </div>
+
+                <div className="grid grid-flow-col gap-1.5 sm:gap-2">
+                  {heatModel.columns.map((col) => (
+                    <div key={col.key} className="grid grid-rows-7 gap-1.5 sm:gap-2">
+                      {col.cells.map((cell, rowIdx) => {
+                        if (!cell) {
+                          return (
+                            <div
+                              key={`empty-${col.key}-${rowIdx}`}
+                              className="size-5 sm:size-6 xl:size-7"
+                              aria-hidden
+                            />
+                          );
+                        }
+                        const op = heatCellOpacity(cell.completedHabits, cell.totalHabits);
+                        const isToday = cell.date === todayYmd;
+                        const isActive = activeHeatCell?.date === cell.date;
+                        return (
+                          <div
+                            key={cell.date}
+                            onMouseEnter={() => setHoveredCell(cell)}
+                            onMouseLeave={() => setHoveredCell(null)}
+                            title={`${cell.date}：完成 ${cell.completedHabits}/${cell.totalHabits} 项习惯 · 共 ${cell.count} 次`}
+                            className={cn(
+                              "size-5 cursor-default rounded-[5px] border border-line/60 transition-transform sm:size-6 xl:size-7",
+                              isToday && "ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-surface",
+                              isActive && !isToday && "border-line-strong scale-105",
+                            )}
+                            style={{
+                              backgroundColor:
+                                op === 0
+                                  ? "var(--surface-2)"
+                                  : `color-mix(in srgb, var(--apple-green) ${Math.round(op * 100)}%, var(--surface-2))`,
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Right overview & weekly trend panel */}
+          <div className="flex min-w-0 flex-col justify-between gap-4 border-t border-line pt-4 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-6">
+            <div className="rounded-xl border border-line bg-surface-2/40 px-3.5 py-2.5">
+              {activeHeatCell ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium text-ink">
+                      {formatShortDateLabel(activeHeatCell.date)}
+                    </span>
+                    {activeHeatCell.date === todayYmd ? (
+                      <span className="rounded-full bg-[var(--accent)]/12 px-2 py-0.5 text-[10px] font-medium text-[var(--accent)]">
+                        今日
+                      </span>
+                    ) : null}
+                  </div>
+                  <span className="font-mono tabular-nums text-muted">
+                    完成 {activeHeatCell.completedHabits}/{activeHeatCell.totalHabits} 项 · 打卡{" "}
+                    {activeHeatCell.count} 次
+                  </span>
+                </div>
+              ) : (
+                <span className="text-xs text-muted">悬停热力图格子查看当日打卡详情</span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="rounded-xl border border-line bg-surface-2/30 px-3 py-2.5">
+                <p className="text-[11px] text-muted">活跃天数</p>
+                <p className="mt-1 font-mono text-lg leading-none font-semibold tabular-nums text-ink">
+                  {heatModel.activeDays}
+                  <span className="ml-1 font-sans text-[11px] font-normal text-muted">/84 天</span>
+                </p>
+              </div>
+              <div className="rounded-xl border border-line bg-surface-2/30 px-3 py-2.5">
+                <p className="text-[11px] text-muted">全勤天数</p>
+                <p className="mt-1 font-mono text-lg leading-none font-semibold tabular-nums text-ink">
+                  {heatModel.fullDays}
+                  <span className="ml-1 font-sans text-[11px] font-normal text-muted">天</span>
+                </p>
+              </div>
+              <div className="rounded-xl border border-line bg-surface-2/30 px-3 py-2.5">
+                <p className="text-[11px] text-muted">12 周打卡</p>
+                <p className="mt-1 font-mono text-lg leading-none font-semibold tabular-nums text-ink">
+                  {heatModel.totalCheckIns}
+                  <span className="ml-1 font-sans text-[11px] font-normal text-muted">次</span>
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-muted">
+                <span>每周打卡次数趋势</span>
+                <span className="font-mono">近 {heatModel.columns.length} 周</span>
+              </div>
+              <div className="flex h-16 items-end gap-1.5 rounded-xl border border-line bg-surface-2/30 px-3 py-2">
+                {heatModel.columns.map((col) => {
+                  const pct =
+                    col.checkIns > 0
+                      ? Math.max(16, Math.round((col.checkIns / heatModel.maxWeekCheckIns) * 100))
+                      : 0;
                   return (
                     <div
-                      key={cell.date}
-                      title={`${cell.date}：完成 ${cell.completedHabits}/${cell.totalHabits} 项习惯`}
-                      className={cn(
-                        "size-3.5 rounded-[3px] border border-line/50 transition-colors",
-                        cell.date === todayYmd && "ring-1 ring-[var(--accent)]",
-                      )}
-                      style={{
-                        backgroundColor:
-                          op === 0
-                            ? "var(--surface-2)"
-                            : `color-mix(in srgb, var(--apple-green) ${Math.round(op * 100)}%, var(--surface-2))`,
-                      }}
-                    />
+                      key={`bar-${col.key}`}
+                      title={`${col.rangeLabel}：打卡 ${col.checkIns} 次 · 活跃 ${col.activeDays}/${col.totalDays} 天`}
+                      className="flex h-full flex-1 flex-col justify-end"
+                    >
+                      <div
+                        className={cn(
+                          "w-full rounded-[3px] transition-all",
+                          col.checkIns === 0 && "h-1 bg-surface-2",
+                        )}
+                        style={
+                          col.checkIns > 0
+                            ? {
+                                height: `${pct}%`,
+                                backgroundColor: "var(--apple-green)",
+                                opacity: 0.45 + 0.55 * (col.checkIns / heatModel.maxWeekCheckIns),
+                              }
+                            : undefined
+                        }
+                      />
+                    </div>
                   );
                 })}
               </div>
-            ))}
+            </div>
           </div>
         </div>
       </section>
@@ -454,20 +711,23 @@ export function HabitsWorkspace({
                       <h3 className="text-base font-semibold tracking-tight text-ink">
                         {habit.title}
                       </h3>
-                      <span className="rounded-full border border-line bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted">
-                        {formatHabitFrequency(habit)}
-                      </span>
                       {habit.area ? (
                         <span className="rounded-full border border-line bg-surface-2/60 px-2 py-0.5 text-[11px] text-ink-soft">
                           {habit.area.name}
                         </span>
                       ) : null}
+                      <span className="rounded-full border border-line bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted">
+                        {formatHabitFrequency(habit)}
+                      </span>
+                      <span className="inline-flex items-center rounded-full border border-line bg-surface-2/60 px-2.5 py-0.5 text-[11px] text-muted">
+                        {habit.frequencyType === "monthly" ? "本月达成率：" : "近30天达成率："}
+                        <span className="font-mono tabular-nums text-ink-soft">
+                          {habit.completionRate30d}%
+                        </span>
+                      </span>
                       <span className="inline-flex items-center gap-1 font-mono text-xs text-[var(--apple-orange)]">
                         <Flame className="size-3.5" />
                         连续 {habit.currentStreak} {streakUnit}
-                      </span>
-                      <span className="font-mono text-xs text-muted">
-                        {habit.frequencyType === "monthly" ? "本月" : "30天"} {habit.completionRate30d}%
                       </span>
                     </div>
 

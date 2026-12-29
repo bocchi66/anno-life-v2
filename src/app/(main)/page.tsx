@@ -139,13 +139,15 @@ export default async function WorkbenchHomePage() {
     <div className="fade-up space-y-10">
       <header className="flex flex-col gap-5 border-b border-line pb-7 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="eyebrow">
-            {prefs.displayName !== "Anon Life" ? `${prefs.displayName} · ${dateText}` : dateText}
-          </p>
-          <h1 className="display mt-2 text-4xl leading-[1.08] sm:text-[2.75rem]">
-            {greeting(now.getHours())}
-            <span className="text-[var(--accent)]">。</span>
-          </h1>
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h1 className="display text-4xl leading-[1.08] sm:text-[2.75rem]">
+              {greeting(now.getHours())}
+              <span className="text-[var(--accent)]">。</span>
+            </h1>
+            <span className="text-sm font-normal text-muted">
+              {prefs.displayName !== "Anon Life" ? `${prefs.displayName} · ${dateText}` : dateText}
+            </span>
+          </div>
           <p className="mt-2.5 text-[15px] text-muted">
             {summaryParts.length ? `${summaryParts.join(" · ")}。` : "已进入精简视图，可在设置中调整工作台展示模块。"}
           </p>
@@ -217,10 +219,7 @@ export default async function WorkbenchHomePage() {
               {showArchive ? (
                 <section className="surface-card p-5">
                   <div className="flex items-center justify-between border-b border-line pb-3">
-                    <div>
-                      <p className="eyebrow">ARCHIVE · CONTINUE</p>
-                      <h2 className="mt-1 text-lg font-semibold tracking-tight">正在继续</h2>
-                    </div>
+                    <h2 className="text-lg font-semibold tracking-tight">正在继续</h2>
                     <Link href="/archive" className="text-xs font-medium text-[var(--accent)] hover:underline">
                       打开兴趣档案 →
                     </Link>
@@ -279,8 +278,7 @@ export default async function WorkbenchHomePage() {
 
               {showArchive ? (
                 <section className="surface-card p-5">
-                  <p className="eyebrow">QUICK LIBRARY</p>
-                  <h2 className="mt-1 text-lg font-semibold tracking-tight">兴趣档案板块</h2>
+                  <h2 className="text-lg font-semibold tracking-tight">兴趣档案板块</h2>
                   <div className="mt-4 grid grid-cols-2 gap-2.5">
                     {(
                       [
@@ -317,10 +315,7 @@ export default async function WorkbenchHomePage() {
 
       <section>
         <div className="mb-4 flex items-end justify-between">
-          <div>
-            <p className="eyebrow">LIFE OS · MODULES</p>
-            <h2 className="display mt-1 text-2xl">工作台模块矩阵</h2>
-          </div>
+          <h2 className="display text-2xl">工作台模块矩阵</h2>
           <span className="text-xs text-muted">
             {visibleModules.length === moduleCards.length
               ? "M1 / M2 / M3 全模块已上线"

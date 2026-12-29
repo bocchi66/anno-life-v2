@@ -1,5 +1,11 @@
 import type { FinanceBudget, FinanceTransaction, FinanceTxType } from "@/db/schema";
-import type { FinanceSummaryResult } from "@/lib/finance";
+import type { FinanceConfigBundle, FinanceSummaryResult } from "@/lib/finance";
+import {
+  DEFAULT_ACCOUNTS,
+  DEFAULT_EXPENSE_CATEGORIES,
+  DEFAULT_INCOME_CATEGORIES,
+  DEFAULT_TRANSFER_CATEGORIES,
+} from "@/lib/finance-config";
 import { toDateOnly } from "@/lib/utils";
 
 export interface FinanceTransactionItem {
@@ -26,6 +32,16 @@ export interface FinanceBudgetItem {
 }
 
 export type FinanceSummaryData = FinanceSummaryResult;
+export type { FinanceConfigBundle };
+
+export type FinanceRangePreset =
+  | "month"
+  | "last_month"
+  | "last_30d"
+  | "quarter"
+  | "year"
+  | "all"
+  | "custom";
 
 export function serializeFinanceTx(row: FinanceTransaction): FinanceTransactionItem {
   return {
@@ -75,35 +91,41 @@ export function shiftMonthKey(ym: string, deltaMonths: number): string {
   return `${targetYear}-${String(targetMon + 1).padStart(2, "0")}`;
 }
 
-export const EXPENSE_CATEGORIES = [
-  "餐饮",
-  "交通",
-  "日用购物",
-  "居住通讯",
-  "数码订阅",
-  "休闲娱乐",
-  "学习成长",
-  "医疗健康",
-  "其他",
-] as const;
+export function shiftDateYmd(ymd: string, deltaDays: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return ymd;
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays));
+  const pad2 = (n: number) => String(n).padStart(2, "0");
+  return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+}
 
-export const INCOME_CATEGORIES = [
-  "工资奖金",
-  "理财收益",
-  "副业兼职",
-  "报销退款",
-  "其他收入",
-] as const;
+export function computeRangeForPreset(
+  preset: "last_30d" | "quarter" | "year",
+  todayYmd: string,
+): { startDate: string; endDate: string } {
+  const pad2 = (n: number) => String(n).padStart(2, "0");
+  if (preset === "last_30d") {
+    return { startDate: shiftDateYmd(todayYmd, -29), endDate: todayYmd };
+  }
+  if (preset === "quarter") {
+    const y = Number(todayYmd.slice(0, 4));
+    const m = Number(todayYmd.slice(5, 7));
+    const qStartMonth = Math.floor((m - 1) / 3) * 3 + 1;
+    const qEndMonth = qStartMonth + 2;
+    const lastDay = new Date(Date.UTC(y, qEndMonth, 0)).getUTCDate();
+    return {
+      startDate: `${y}-${pad2(qStartMonth)}-01`,
+      endDate: `${y}-${pad2(qEndMonth)}-${pad2(lastDay)}`,
+    };
+  }
+  const y = Number(todayYmd.slice(0, 4));
+  return { startDate: `${y}-01-01`, endDate: `${y}-12-31` };
+}
 
-export const TRANSFER_CATEGORIES = ["转账理财", "账户互转", "还信用卡"] as const;
-
-export const ACCOUNT_PRESETS = [
-  "默认账户",
-  "微信支付",
-  "支付宝",
-  "银行卡",
-  "现金",
-] as const;
+export const EXPENSE_CATEGORIES = DEFAULT_EXPENSE_CATEGORIES;
+export const INCOME_CATEGORIES = DEFAULT_INCOME_CATEGORIES;
+export const TRANSFER_CATEGORIES = DEFAULT_TRANSFER_CATEGORIES;
+export const ACCOUNT_PRESETS = DEFAULT_ACCOUNTS;
 
 export const TX_TYPE_META: Record<
   FinanceTxType,

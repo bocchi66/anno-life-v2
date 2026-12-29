@@ -47,13 +47,17 @@ export function DialogContent({
 }: DialogContentProps) {
   return (
     <WensityDialogContent
-      className={cn("max-h-[88vh] overflow-y-auto p-6", className)}
+      className={cn("max-h-[88vh] overflow-y-auto px-6 pb-6 pt-5", className)}
       accessibilityTitle={title ?? "对话框"}
       {...props}
     >
       {title || description ? (
-        <div className="mb-4 space-y-1 pr-8">
-          {title ? <DialogTitle className="display pr-0 text-2xl font-normal">{title}</DialogTitle> : null}
+        <div className="mb-4 space-y-1 pr-10">
+          {title ? (
+            <DialogTitle className="display pr-0 text-2xl font-normal leading-8">
+              {title}
+            </DialogTitle>
+          ) : null}
           {description ? <DialogDescription>{description}</DialogDescription> : null}
         </div>
       ) : null}

@@ -1,10 +1,18 @@
 import type { CoinLedgerEntry, FocusSessionStatus, ShopReward } from "@/db/schema";
+import {
+  DEFAULT_FOCUS_COIN_CONFIG,
+  calculateFocusCoinsWithConfig,
+  type FocusCoinConfig,
+} from "@/lib/focus-config";
 import type {
   FocusProjectOption,
   FocusSessionWithLinks,
   FocusSummary,
   FocusTaskOption,
 } from "@/lib/focus";
+
+export type { FocusCoinConfig };
+export { DEFAULT_FOCUS_COIN_CONFIG };
 
 export type FocusSummaryData = FocusSummary;
 export type TaskOption = FocusTaskOption;
@@ -78,10 +86,9 @@ export const COIN_SOURCE_META: Record<string, { label: string; toneClass: string
 export function calculateFocusCoinsPreview(
   durationMin: number,
   status: FocusSessionStatus,
+  config: FocusCoinConfig = DEFAULT_FOCUS_COIN_CONFIG,
 ): number {
-  const safeMin = Math.max(0, Math.round(durationMin));
-  if (status === "completed") return Math.max(1, safeMin);
-  return safeMin >= 10 ? Math.floor(safeMin * 0.5) : 0;
+  return calculateFocusCoinsWithConfig(durationMin, status, config);
 }
 
 export function serializeFocusSession(row: FocusSessionWithLinks): FocusSessionItem {

@@ -312,3 +312,32 @@ export async function getProjectDetail(
   if (!hydrated) return null;
   return { ...hydrated, tasks };
 }
+
+export async function listActiveProjectOptions(
+  dbArg?: DB,
+): Promise<Array<{ id: string; title: string; goalId: string | null }>> {
+  const db = dbArg ?? (await getDb());
+  return db
+    .select({
+      id: schema.projects.id,
+      title: schema.projects.title,
+      goalId: schema.projects.goalId,
+    })
+    .from(schema.projects)
+    .where(ne(schema.projects.status, "archived"))
+    .orderBy(desc(schema.projects.updatedAt));
+}
+
+export async function listActiveGoalOptions(
+  dbArg?: DB,
+): Promise<Array<{ id: string; title: string }>> {
+  const db = dbArg ?? (await getDb());
+  return db
+    .select({
+      id: schema.goals.id,
+      title: schema.goals.title,
+    })
+    .from(schema.goals)
+    .where(ne(schema.goals.status, "archived"))
+    .orderBy(desc(schema.goals.updatedAt));
+}

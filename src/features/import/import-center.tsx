@@ -176,8 +176,7 @@ export function ImportCenter({
   return (
     <div className="fade-up space-y-8">
       <header className="border-b border-line pb-6">
-        <p className="eyebrow">IMPORT</p>
-        <h1 className="display mt-1.5 text-3xl leading-[1.1] sm:text-[2.5rem]">导入中心</h1>
+        <h1 className="display text-3xl leading-[1.1] sm:text-[2.5rem]">导入中心</h1>
         <p className="mt-2 max-w-xl text-[15px] text-muted">
           把已有的游戏、动画与书籍收藏搬进来。导入只会补全缺失数据，不会覆盖你手动设置的状态与评分。
         </p>

@@ -114,8 +114,7 @@ export function ReviewsWorkspace({
     <div className="fade-up space-y-6">
       <header className="flex flex-col gap-4 border-b border-line pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="eyebrow">GROWTH · REVIEWS</p>
-          <h1 className="display mt-1.5 text-3xl leading-[1.1] sm:text-[2.5rem]">周期复盘力</h1>
+          <h1 className="display text-3xl leading-[1.1] sm:text-[2.5rem]">周期复盘力</h1>
           <p className="mt-2 text-sm text-muted">
             按周、月、季、年自动汇聚待办、习惯、闪念与兴趣档案数据，沉淀阶段性反思。
           </p>

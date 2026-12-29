@@ -23,7 +23,6 @@ export default function WorkbenchError({
           <AlertTriangle className="size-6" />
         </div>
         <div className="space-y-2">
-          <p className="eyebrow">SERVICE ERROR</p>
           <h1 className="display text-2xl text-ink">数据加载失败</h1>
           <p className="text-sm leading-relaxed text-muted">
             服务暂时无法读取数据库或完成请求。请确认 PostgreSQL / 本地数据服务已就绪后再试。

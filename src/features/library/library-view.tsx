@@ -218,8 +218,7 @@ export function LibraryView({
     <div className="space-y-6">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="eyebrow">{sectionKey.toUpperCase()} · LIBRARY</p>
-          <h1 className="display mt-1.5 text-3xl leading-[1.1] sm:text-[2.5rem]">{section.label}</h1>
+          <h1 className="display text-3xl leading-[1.1] sm:text-[2.5rem]">{section.label}</h1>
           <p className="mt-2 text-sm text-muted">
             {section.description}
             <span className="ml-2 font-mono text-xs tabular-nums text-muted/75">{total} 条记录</span>

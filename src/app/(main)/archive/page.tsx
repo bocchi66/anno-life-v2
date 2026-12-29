@@ -75,13 +75,15 @@ export default async function DashboardPage() {
     <div className="fade-up space-y-12">
       <header className="relative flex flex-col gap-6 border-b border-line pb-8 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="eyebrow text-xs tracking-[0.14em]">
-            {now.toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "long" })}
-          </p>
-          <h1 className="display mt-2 text-4xl leading-[1.08] sm:text-[2.75rem]">
-            {greeting(now.getHours())}
-            <span className="text-[var(--accent)]">。</span>
-          </h1>
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h1 className="display text-4xl leading-[1.08] sm:text-[2.75rem]">
+              {greeting(now.getHours())}
+              <span className="text-[var(--accent)]">。</span>
+            </h1>
+            <span className="text-sm font-normal text-muted">
+              {now.toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "long" })}
+            </span>
+          </div>
           <p className="mt-3 max-w-lg text-[15px] leading-relaxed text-muted">
             {isEmpty
               ? "你的私人档案馆还空着。从一本书、一部电影或一局游戏开始。"
@@ -140,7 +142,6 @@ export default async function DashboardPage() {
       {inProgressTotal > 0 ? (
         <section>
           <SectionHeading
-            eyebrow="CONTINUE"
             title="正在继续"
             aside={`${inProgressTotal} 个未完成`}
             href="/archive/timeline"
@@ -210,7 +211,7 @@ export default async function DashboardPage() {
 
       <div className="grid gap-10 lg:grid-cols-[1.35fr_1fr]">
         <section>
-          <SectionHeading eyebrow={`${year}`} title="这一年的节奏" aside={`本月完成 ${monthCompleted}`} href={`/archive/stats/${year}`} />
+          <SectionHeading title={`${year} 年的节奏`} aside={`本月完成 ${monthCompleted}`} href={`/archive/stats/${year}`} />
           {completedThisYear > 0 ? (
             <div className="mt-6 flex items-end gap-2">
             {months.map((month, index) => (
@@ -256,7 +257,7 @@ export default async function DashboardPage() {
         </section>
 
         <section>
-          <SectionHeading eyebrow="ACTIVITY" title="最近发生" aside={`记录 ${overview.logCount} 次`} href="/archive/timeline" />
+          <SectionHeading title="最近发生" aside={`记录 ${overview.logCount} 次`} href="/archive/timeline" />
           {activity.length ? (
             <ul className="mt-5 divide-y divide-line border-y border-line">
               {activity.map(({ log, item }) => (
@@ -293,7 +294,7 @@ export default async function DashboardPage() {
 
       {!isEmpty ? (
         <section>
-          <SectionHeading eyebrow="CURATED" title="片单与精选" aside={`${overview.totals.games} 个游戏`} href="/archive/collections" />
+          <SectionHeading title="片单与精选" aside={`${overview.totals.games} 个游戏`} href="/archive/collections" />
           <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <Link
               href="/archive/collections"
@@ -344,22 +345,17 @@ export default async function DashboardPage() {
 }
 
 function SectionHeading({
-  eyebrow,
   title,
   aside,
   href,
 }: {
-  eyebrow: string;
   title: string;
   aside?: string;
   href?: string;
 }) {
   return (
     <div className="flex items-end justify-between gap-4">
-      <div>
-        <p className="eyebrow">{eyebrow}</p>
-        <h2 className="display mt-1 text-[1.625rem] leading-tight sm:text-[1.75rem]">{title}</h2>
-      </div>
+      <h2 className="display text-[1.625rem] leading-tight sm:text-[1.75rem]">{title}</h2>
       <div className="flex items-center gap-3">
         {aside ? <span className="font-mono text-xs tabular-nums text-muted">{aside}</span> : null}
         {href ? (

@@ -10,7 +10,12 @@ import type { PgDatabase } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { Pool } from "pg";
 import * as schema from "./schema";
-import { resetPerfCachesForDb } from "@/lib/perf-cache";
+import {
+  getPerfBucket,
+  invalidatePageSnapshots,
+  isMutatingSql,
+  resetPerfCachesForDb,
+} from "@/lib/perf-cache";
 
 /**
  * Two database drivers are supported:
@@ -58,6 +63,14 @@ async function normalizeLegacyGameStatuses(db: DB): Promise<void> {
 
 async function createDb(): Promise<DB> {
   const url = databaseUrl();
+  let dbRef: DB | undefined;
+  const logger = {
+    logQuery(query: string) {
+      if (dbRef && isMutatingSql(query)) {
+        invalidatePageSnapshots(dbRef);
+      }
+    },
+  };
 
   if (url) {
     const pool = new Pool({
@@ -67,12 +80,14 @@ async function createDb(): Promise<DB> {
       connectionTimeoutMillis: 10_000,
     });
     globalForDb.__anonPool = pool;
-    const db = drizzleNodePg(pool, { schema });
+    const db = drizzleNodePg(pool, { schema, logger });
     if (fs.existsSync(MIGRATIONS_DIR)) {
       await migrateNodePg(db, { migrationsFolder: MIGRATIONS_DIR });
     }
     await normalizeLegacyGameStatuses(db as unknown as DB);
-    return db as unknown as DB;
+    dbRef = db as unknown as DB;
+    getPerfBucket(dbRef, true);
+    return dbRef;
   }
 
   const rawDataDir =
@@ -87,12 +102,14 @@ async function createDb(): Promise<DB> {
     client = new PGlite(dataDir, { extensions: { pg_trgm } });
   }
   globalForDb.__anonPglite = client;
-  const db = drizzlePglite(client, { schema });
+  const db = drizzlePglite(client, { schema, logger });
   if (fs.existsSync(MIGRATIONS_DIR)) {
     await migratePglite(db, { migrationsFolder: MIGRATIONS_DIR });
   }
   await normalizeLegacyGameStatuses(db as unknown as DB);
-  return db as unknown as DB;
+  dbRef = db as unknown as DB;
+  getPerfBucket(dbRef, true);
+  return dbRef;
 }
 
 export function getDb(): Promise<DB> {

@@ -476,8 +476,7 @@ export function DocsWorkspace({
     <div data-section="memos" className="fade-up space-y-6">
       <header className="flex flex-col gap-4 border-b border-line pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="eyebrow">DOCUMENTS · KNOWLEDGE</p>
-          <h1 className="display mt-1.5 text-3xl leading-[1.1] sm:text-[2.5rem]">轻量长文档</h1>
+          <h1 className="display text-3xl leading-[1.1] sm:text-[2.5rem]">轻量长文档</h1>
           <p className="mt-2 text-sm text-muted">
             沉淀底层逻辑、自我认知、里程碑与知识笔记，支持自动保存与 Markdown 导出。
           </p>

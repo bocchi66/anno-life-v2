@@ -44,8 +44,7 @@ export default async function GlobalStatsPage({
       <div data-section="stats" className="fade-up space-y-12">
         <header className="flex flex-col gap-4 border-b border-line pb-6 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="eyebrow">WORKBENCH · STATISTICS</p>
-            <h1 className="display mt-1.5 text-4xl leading-[1.08] sm:text-[2.75rem]">{year}</h1>
+            <h1 className="display text-4xl leading-[1.08] sm:text-[2.75rem]">{year}</h1>
             <p className="mt-2.5 text-[15px] text-muted">
               全年共产生 {stats.totalEvents} 条记录，覆盖 {stats.activeDays} 个活跃日
               {stats.busiestMonth ? `，最充实的月份是 ${stats.busiestMonth.label}` : ""}。
@@ -152,10 +151,7 @@ export default async function GlobalStatsPage({
 
         <section className="rounded-2xl border border-line bg-surface/40 p-5">
           <div className="mb-4 flex items-end justify-between">
-            <div>
-              <p className="eyebrow">CALENDAR</p>
-              <h2 className="display mt-1 text-2xl sm:text-[1.625rem]">全站活动热力图</h2>
-            </div>
+            <h2 className="display text-2xl sm:text-[1.625rem]">全站活动热力图</h2>
             <span className="font-mono text-xs text-muted">
               {stats.activeDays} 天有记录 · {stats.totalEvents} 次
             </span>
@@ -166,10 +162,7 @@ export default async function GlobalStatsPage({
         <section className="grid gap-6 lg:grid-cols-2">
           <div className="rounded-2xl border border-line bg-surface/40 p-5">
             <div className="mb-4 flex items-end justify-between">
-              <div>
-                <p className="eyebrow">HABITS</p>
-                <h2 className="display mt-1 text-2xl">习惯坚持 Top 6</h2>
-              </div>
+              <h2 className="display text-2xl">习惯坚持 Top 6</h2>
               <Link href="/habits" className="text-xs text-muted hover:text-ink">
                 习惯面板 →
               </Link>
@@ -209,10 +202,7 @@ export default async function GlobalStatsPage({
 
           <div className="rounded-2xl border border-line bg-surface/40 p-5">
             <div className="mb-4 flex items-end justify-between">
-              <div>
-                <p className="eyebrow">FINANCE &amp; ASSETS</p>
-                <h2 className="display mt-1 text-2xl">财务与物品总览</h2>
-              </div>
+              <h2 className="display text-2xl">财务与物品总览</h2>
               <Link href="/finance" className="text-xs text-muted hover:text-ink">
                 财务明细 →
               </Link>
@@ -247,10 +237,7 @@ export default async function GlobalStatsPage({
 
           <div className="rounded-2xl border border-line bg-surface/40 p-5">
             <div className="mb-4 flex items-end justify-between">
-              <div>
-                <p className="eyebrow">HEALTH</p>
-                <h2 className="display mt-1 text-2xl">健康与体测摘要</h2>
-              </div>
+              <h2 className="display text-2xl">健康与体测摘要</h2>
               <Link href="/health" className="text-xs text-muted hover:text-ink">
                 健康面板 →
               </Link>
@@ -273,10 +260,7 @@ export default async function GlobalStatsPage({
 
           <div className="rounded-2xl border border-line bg-surface/40 p-5">
             <div className="mb-4 flex items-end justify-between">
-              <div>
-                <p className="eyebrow">GROWTH &amp; TAGS</p>
-                <h2 className="display mt-1 text-2xl">成长与高频标签</h2>
-              </div>
+              <h2 className="display text-2xl">成长与高频标签</h2>
               <Link href="/goals" className="text-xs text-muted hover:text-ink">
                 目标 OKR →
               </Link>

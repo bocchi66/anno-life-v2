@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -80,6 +80,48 @@ export function AppShell({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [hasOpenedDrawer, setHasOpenedDrawer] = useState(false);
   const [liveCounts, setLiveCounts] = useState(workbenchCounts);
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
+  const prefetchedAtRef = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    setPendingHref(null);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!pendingHref) return;
+    const timer = window.setTimeout(() => setPendingHref(null), 8000);
+    return () => window.clearTimeout(timer);
+  }, [pendingHref]);
+
+  const prefetchRoute = useCallback(
+    (href: string) => {
+      const now = Date.now();
+      const last = prefetchedAtRef.current.get(href) ?? 0;
+      if (now - last < 15_000) return;
+      prefetchedAtRef.current.set(href, now);
+      router.prefetch(href);
+    },
+    [router],
+  );
+
+  const handleNavClick = useCallback(
+    (event: React.MouseEvent<HTMLAnchorElement>, href: string) => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      if (href !== pathname) {
+        setPendingHref(href);
+      }
+    },
+    [pathname],
+  );
 
   useEffect(() => {
     setLiveCounts(workbenchCounts);
@@ -176,10 +218,11 @@ export function AppShell({
     });
   }
 
+  const effectivePath = pendingHref ?? pathname;
   const isActive = (href: string) =>
     href === "/"
-      ? pathname === "/"
-      : pathname === href || pathname.startsWith(`${href}/`);
+      ? effectivePath === "/"
+      : effectivePath === href || effectivePath.startsWith(`${href}/`);
 
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -245,6 +288,10 @@ export function AppShell({
       <Link
         key={item.href}
         href={item.href}
+        prefetch={false}
+        onMouseEnter={() => prefetchRoute(item.href)}
+        onFocus={() => prefetchRoute(item.href)}
+        onClick={(e) => handleNavClick(e, item.href)}
         title={collapsed ? item.label : undefined}
         className={cn(
           "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors",
@@ -263,6 +310,14 @@ export function AppShell({
 
   return (
     <>
+      {pendingHref ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden bg-[color-mix(in_srgb,var(--accent)_18%,transparent)]"
+        >
+          <div className="h-full w-2/3 animate-pulse rounded-r-full bg-[var(--accent)]" />
+        </div>
+      ) : null}
       <aside
         className={cn(
           "material-bar fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-line transition-[width] duration-200 lg:flex",
@@ -457,7 +512,9 @@ export function AppShell({
         <div
           className={cn(
             "mx-auto w-full px-4 pb-16 pt-6 sm:px-8 lg:pt-10",
-            pathname.startsWith("/tasks") ? "max-w-[1760px] lg:px-8" : "max-w-[1560px] lg:px-12",
+            pathname.startsWith("/tasks") || pathname.startsWith("/calendar")
+              ? "max-w-[1920px] lg:px-8"
+              : "max-w-[1560px] lg:px-12",
           )}
         >
           {children}
@@ -472,6 +529,10 @@ export function AppShell({
           <Link
             key={item.href}
             href={item.href}
+            prefetch={false}
+            onMouseEnter={() => prefetchRoute(item.href)}
+            onFocus={() => prefetchRoute(item.href)}
+            onClick={(e) => handleNavClick(e, item.href)}
             className={cn(
               "flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] transition-colors",
               isActive(item.href) ? "font-medium text-[var(--accent)]" : "text-muted",
@@ -500,6 +561,9 @@ export function AppShell({
           growthLinks={growthLinks}
           lifeLinks={lifeLinks}
           insightLinks={insightLinks}
+          onNavigate={(href) => {
+            if (href !== pathname) setPendingHref(href);
+          }}
           onLogout={logout}
         />
       ) : null}

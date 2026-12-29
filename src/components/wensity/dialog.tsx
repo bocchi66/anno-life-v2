@@ -151,23 +151,23 @@ export function DialogContent({
           {hasProvidedTitle ? null : (
             <BaseDialog.Title className="sr-only">{accessibilityTitle}</BaseDialog.Title>
           )}
-          <div className={cn(isScrollable && "flex min-h-0 flex-1 flex-col", !isScrollable && "relative")}>
+          <div className={cn(isScrollable && "flex min-h-0 flex-1 flex-col")}>
             {children}
-            {showClose ? (
-              <BaseDialog.Close
-                className={cn(
-                  "absolute right-3 top-3 z-10 inline-flex size-8 items-center justify-center rounded-[var(--primitive-radius-control-sm)]",
-                  "border border-transparent text-[var(--muted-foreground)]",
-                  "transition-[background-color,border-color,color] duration-[var(--primitive-motion-fast)] ease-[var(--primitive-ease)]",
-                  "hover:border-[var(--border)] hover:bg-[var(--primitive-surface-hover)] hover:text-[var(--foreground)]",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primitive-ring)]",
-                )}
-                aria-label="关闭"
-              >
-                <X className="size-4" />
-              </BaseDialog.Close>
-            ) : null}
           </div>
+          {showClose ? (
+            <BaseDialog.Close
+              className={cn(
+                "absolute right-4 top-3.5 z-10 inline-flex size-8 items-center justify-center rounded-[var(--primitive-radius-control-sm)]",
+                "border border-transparent text-[var(--muted-foreground)]",
+                "transition-[background-color,border-color,color] duration-[var(--primitive-motion-fast)] ease-[var(--primitive-ease)]",
+                "hover:border-[var(--border)] hover:bg-[var(--primitive-surface-hover)] hover:text-[var(--foreground)]",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primitive-ring)]",
+              )}
+              aria-label="关闭"
+            >
+              <X className="size-4" />
+            </BaseDialog.Close>
+          ) : null}
         </BaseDialog.Popup>
       </BaseDialog.Viewport>
     </BaseDialog.Portal>

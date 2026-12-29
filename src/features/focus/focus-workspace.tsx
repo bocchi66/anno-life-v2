@@ -15,6 +15,7 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Settings2,
   ShoppingBag,
   Square,
   Timer,
@@ -32,11 +33,14 @@ import { EmptyState } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { apiFetch, jsonBody } from "@/lib/client-api";
 import { cn, formatDate } from "@/lib/utils";
+import { FocusSettingsDialog } from "./focus-settings-dialog";
 import {
   COIN_SOURCE_META,
+  DEFAULT_FOCUS_COIN_CONFIG,
   POMODORO_PRESETS,
   calculateFocusCoinsPreview,
   type CoinLedgerItem,
+  type FocusCoinConfig,
   type FocusSessionItem,
   type FocusSummaryData,
   type ProjectOption,
@@ -85,6 +89,7 @@ export function FocusWorkspace({
   initialRewards,
   initialLedger,
   initialSummary,
+  initialConfig = DEFAULT_FOCUS_COIN_CONFIG,
   tasks,
   projects,
 }: {
@@ -93,6 +98,7 @@ export function FocusWorkspace({
   initialRewards: ShopRewardItem[];
   initialLedger: CoinLedgerItem[];
   initialSummary: FocusSummaryData;
+  initialConfig?: FocusCoinConfig;
   tasks: TaskOption[];
   projects: ProjectOption[];
 }) {
@@ -100,6 +106,8 @@ export function FocusWorkspace({
   const [rewards, setRewards] = useState<ShopRewardItem[]>(initialRewards);
   const [ledger, setLedger] = useState<CoinLedgerItem[]>(initialLedger);
   const [summary, setSummary] = useState<FocusSummaryData>(initialSummary);
+  const [focusConfig, setFocusConfig] = useState<FocusCoinConfig>(initialConfig);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"shop" | "sessions" | "ledger">("shop");
 
   // Pomodoro / Stopwatch Timer State
@@ -192,7 +200,7 @@ export function FocusWorkspace({
         toast.success(
           res.coinsEarned > 0
             ? `专注已记录！获得 +${res.coinsEarned} 金币（当前余额 ${res.coinBalance}）`
-            : "专注已记录（不足 10 分钟中途结束未发币）",
+            : `专注已记录（未满 ${focusConfig.minMinutesForCoins} 分钟或折算为 0，未发放金币）`,
         );
         await refreshAll();
       } catch (error) {
@@ -201,7 +209,14 @@ export function FocusWorkspace({
         setSubmittingSession(false);
       }
     },
-    [focusTitle, plannedMin, refreshAll, selectedProjectId, selectedTaskId],
+    [
+      focusConfig.minMinutesForCoins,
+      focusTitle,
+      plannedMin,
+      refreshAll,
+      selectedProjectId,
+      selectedTaskId,
+    ],
   );
 
   const resetTimer = useCallback(() => {
@@ -317,11 +332,16 @@ export function FocusWorkspace({
 
   const projectedCoins = useMemo(() => {
     if (mode === "countdown") {
-      return calculateFocusCoinsPreview(plannedMin, "completed");
+      return calculateFocusCoinsPreview(plannedMin, "completed", focusConfig);
     }
-    const mins = Math.max(1, Math.round(elapsedSec / 60));
-    return calculateFocusCoinsPreview(mins, "completed");
-  }, [elapsedSec, mode, plannedMin]);
+    const mins = Math.floor(elapsedSec / 60);
+    return calculateFocusCoinsPreview(mins, "completed", focusConfig);
+  }, [elapsedSec, focusConfig, mode, plannedMin]);
+
+  const backfillProjectedCoins = useMemo(() => {
+    const dur = Math.round(Number(bfDurationMin) || 0);
+    return calculateFocusCoinsPreview(dur, bfStatus, focusConfig);
+  }, [bfDurationMin, bfStatus, focusConfig]);
 
   async function submitBackfill(event: React.FormEvent) {
     event.preventDefault();
@@ -515,12 +535,12 @@ export function FocusWorkspace({
     <div className="fade-up space-y-6">
       <header className="flex flex-col gap-4 border-b border-line pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="eyebrow">LIFE · FOCUS & REWARDS</p>
-          <h1 className="display mt-1.5 text-3xl leading-[1.1] sm:text-[2.5rem]">
+          <h1 className="display text-3xl leading-[1.1] sm:text-[2.5rem]">
             专注与金币商店
           </h1>
           <p className="mt-2 text-sm text-muted">
-            启动番茄钟或自由专注并关联待办/项目，每专注 1 分钟自动奖励 1 金币，随时在商店兑换自我犒劳。
+            启动番茄钟或自由专注并关联待办/项目，专注满 {focusConfig.minMinutesForCoins} 分钟起每分钟自动奖励{" "}
+            {focusConfig.coinsPerMinute} 金币，随时在商店兑换自我犒劳。
           </p>
         </div>
 
@@ -532,6 +552,10 @@ export function FocusWorkspace({
               {summary.coinBalance}
             </span>
           </div>
+          <Button type="button" variant="outline" onClick={() => setSettingsOpen(true)}>
+            <Settings2 className="size-4" />
+            自定义设置
+          </Button>
           <Button type="button" variant="outline" onClick={() => setAdjustOpen(true)}>
             <Coins className="size-4" />
             调整金币
@@ -677,8 +701,12 @@ export function FocusWorkspace({
               </div>
               <p className="mt-3 text-xs text-muted tabular-nums">
                 {mode === "countdown"
-                  ? `完整完成将奖励 +${projectedCoins} 金币`
-                  : `当前已计 ${Math.floor(elapsedSec / 60)} 分钟（结算约 +${projectedCoins} 金币）`}
+                  ? projectedCoins > 0
+                    ? `完整完成将奖励 +${projectedCoins} 金币`
+                    : `未满 ${focusConfig.minMinutesForCoins} 分钟发币门槛（完成将计 +0 金币）`
+                  : projectedCoins > 0
+                    ? `当前已计 ${Math.floor(elapsedSec / 60)} 分钟（结算预计 +${projectedCoins} 金币）`
+                    : `当前已计 ${Math.floor(elapsedSec / 60)} 分钟（满 ${focusConfig.minMinutesForCoins} 分钟后开始发放金币）`}
               </p>
             </div>
 
@@ -770,7 +798,10 @@ export function FocusWorkspace({
 
             <div className="rounded-xl border border-line/70 bg-surface-2/40 p-3 text-xs leading-relaxed text-muted">
               <p>• 倒计时归零自动落库发币，并播放轻微提示音。</p>
-              <p>• 提前结算规则：完整/正计时每分钟奖励 1 金币；倒计时中途结算满 10 分钟按 50% 折算奖励。</p>
+              <p>
+                • 当前规则：单次满 {focusConfig.minMinutesForCoins} 分钟发放金币，每分钟奖励{" "}
+                {focusConfig.coinsPerMinute} 枚；倒计时中途结算按 {focusConfig.abortedCoinRatioPercent}% 折算。
+              </p>
             </div>
           </div>
         </div>
@@ -1080,11 +1111,23 @@ export function FocusWorkspace({
                   onValueChange={(v) => setBfStatus(v as FocusSessionStatus)}
                   options={[
                     { value: "completed", label: "完整完成 (100% 发币)" },
-                    { value: "aborted", label: "中途结算 (≥10m 50%)" },
+                    {
+                      value: "aborted",
+                      label: `中途结算 (${focusConfig.abortedCoinRatioPercent}% 折算)`,
+                    },
                   ]}
                 />
               </div>
             </div>
+            <p className="rounded-lg border border-line bg-surface-2/40 px-3 py-2 text-xs text-muted tabular-nums">
+              按当前规则预计发放：
+              <strong className="ml-1 font-mono text-[var(--apple-orange)]">
+                +{backfillProjectedCoins} 金币
+              </strong>
+              {backfillProjectedCoins === 0
+                ? `（需满 ${focusConfig.minMinutesForCoins} 分钟且折算后大于 0）`
+                : null}
+            </p>
             <div className="space-y-1.5">
               <Label>关联待办（可选）</Label>
               <Select
@@ -1129,6 +1172,12 @@ export function FocusWorkspace({
       </Dialog>
 
       {/* Reward Create / Edit Dialog */}
+      <FocusSettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        config={focusConfig}
+        onSaved={setFocusConfig}
+      />
       <Dialog open={rewardDialogOpen} onOpenChange={setRewardDialogOpen}>
         <DialogContent
           title={editingReward ? "编辑奖励" : "上架新奖励"}

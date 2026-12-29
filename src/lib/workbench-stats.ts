@@ -2,6 +2,7 @@ import { and, count, desc, eq, gte, inArray, isNotNull, lt, lte, sql } from "dri
 import { getDb, schema, type DB } from "@/db";
 import type { TaskPriority } from "@/db/schema";
 import { SECTIONS, type SectionKey } from "@/lib/media";
+import { getOrLoadPageSnapshot } from "@/lib/perf-cache";
 import { APP_TZ, tzYearBounds, workbenchActivityHeatmap } from "@/lib/workbench-timeline";
 
 export interface WorkbenchYearStats {
@@ -145,6 +146,7 @@ export async function getWorkbenchYearStats(
   dbArg?: DB,
 ): Promise<WorkbenchYearStats> {
   const db = dbArg ?? (await getDb());
+  const load = async (): Promise<WorkbenchYearStats> => {
   const { startDate, endDate, startUtc, endUtc } = tzYearBounds(year);
 
   const [
@@ -491,7 +493,7 @@ export async function getWorkbenchYearStats(
       .then((r) => r[0]),
 
     // Full-system heatmap in year
-    workbenchActivityHeatmap(year, "all", db),
+    workbenchActivityHeatmap(year, "all", dbArg ? db : undefined),
   ]);
 
   // Assemble tasks
@@ -779,4 +781,10 @@ export async function getWorkbenchYearStats(
     monthlyOutput,
     moduleDistribution,
   };
+  };
+
+  if (!dbArg) {
+    return getOrLoadPageSnapshot(db, `workbench-stats:${year}`, 30_000, load, true);
+  }
+  return load();
 }

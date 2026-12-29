@@ -115,9 +115,9 @@ export function HomeTasksCard({
   return (
     <section className="surface-card p-5">
       <div className="flex items-center justify-between border-b border-line pb-3">
-        <div>
-          <p className="eyebrow">TASKS · {openCount} OPEN</p>
-          <h2 className="mt-1 text-lg font-semibold tracking-tight">近期与今日待办</h2>
+        <div className="flex items-baseline gap-2">
+          <h2 className="text-lg font-semibold tracking-tight">近期与今日待办</h2>
+          <span className="font-mono text-xs text-muted">{openCount} 项</span>
         </div>
         <Link href="/tasks" className="text-xs font-medium text-[var(--accent)] hover:underline">
           进入规划视图 →
@@ -278,10 +278,7 @@ export function HomeMemosCard({
   return (
     <section className="space-y-4">
       <div className="flex items-center justify-between px-1">
-        <div>
-          <p className="eyebrow">MEMOS · QUICK CAPTURE</p>
-          <h2 className="mt-1 text-lg font-semibold tracking-tight">最近闪念</h2>
-        </div>
+        <h2 className="text-lg font-semibold tracking-tight">最近闪念</h2>
         <Link href="/memos" className="text-xs font-medium text-[var(--accent)] hover:underline">
           全部笔记 →
         </Link>
@@ -460,11 +457,11 @@ export function HomeHabitsCard({
   return (
     <section className="surface-card p-5">
       <div className="flex items-center justify-between border-b border-line pb-3">
-        <div>
-          <p className="eyebrow">
-            HABITS · {doneCount}/{habits.length}
-          </p>
-          <h2 className="mt-1 text-lg font-semibold tracking-tight">今日习惯打卡</h2>
+        <div className="flex items-baseline gap-2">
+          <h2 className="text-lg font-semibold tracking-tight">今日习惯打卡</h2>
+          <span className="font-mono text-xs text-muted">
+            {doneCount}/{habits.length}
+          </span>
         </div>
         <Link href="/habits" className="text-xs font-medium text-[var(--accent)] hover:underline">
           全部习惯 →

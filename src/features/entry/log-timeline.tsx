@@ -84,10 +84,7 @@ export function LogTimeline({
   return (
     <div>
       <div className="flex items-center justify-between">
-        <div>
-          <p className="eyebrow">LOG</p>
-          <h2 className="display mt-1 text-2xl">记录时间线</h2>
-        </div>
+        <h2 className="display text-2xl">记录时间线</h2>
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
             <Button size="sm" variant="outline">

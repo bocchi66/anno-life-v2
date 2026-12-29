@@ -71,8 +71,7 @@ export default async function GlobalTimelinePage({
     <div data-section="timeline" className="fade-up space-y-9">
       <header className="flex flex-col gap-4 border-b border-line pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="eyebrow">WORKBENCH · ACTIVITY</p>
-          <h1 className="display mt-1.5 text-3xl leading-[1.1] sm:text-[2.5rem]">时间线</h1>
+          <h1 className="display text-3xl leading-[1.1] sm:text-[2.5rem]">时间线</h1>
           <p className="mt-2 text-[15px] text-muted">
             全工作台待办、笔记、习惯、生活记录与兴趣档案按日汇集。
             <span className="ml-2 font-mono text-xs text-muted/75">

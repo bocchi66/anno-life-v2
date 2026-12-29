@@ -46,7 +46,7 @@ export function LoginForm({
   return (
     <form onSubmit={submit} className="space-y-4">
       <label className="block">
-        <span className="eyebrow"> acceso · 访问密码</span>
+        <span className="text-xs font-medium text-muted">访问密码</span>
         <div className="group mt-2 flex items-center gap-2 border-b border-line-strong pb-3 transition-colors focus-within:border-[var(--section)]">
           <LockKeyhole className="size-4 shrink-0 text-muted" />
           <input
