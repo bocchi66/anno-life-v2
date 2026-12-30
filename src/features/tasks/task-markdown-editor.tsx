@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Bold,
   Code2,
+  Columns2,
   Eye,
   Heading2,
   ImagePlus,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { MarkdownContent } from "@/components/markdown-content";
+import { handleSmartEnter, handleSmartTab } from "@/lib/doc-editor";
 import {
   extractImageFilesFromDataTransfer,
   insertMarkdownImagesAtCursor,
@@ -22,34 +24,71 @@ import {
 } from "@/lib/markdown-images";
 import { cn } from "@/lib/utils";
 
+export type TaskMarkdownMode = "edit" | "split" | "preview";
+
+function resolveEditorMode(
+  requested: TaskMarkdownMode,
+  allowSplit: boolean,
+): TaskMarkdownMode {
+  if (requested !== "split") return requested;
+  if (!allowSplit) return "edit";
+  if (typeof window !== "undefined" && window.innerWidth < 768) return "edit";
+  return "split";
+}
+
 export function TaskMarkdownEditor({
   value,
   onChange,
   initialMode = "edit",
-  placeholder = "写下详细背景、步骤清单或参考资料（支持 Markdown、粘贴或拖拽上传图片）…",
-  rows = 7,
-  minHeightClass = "min-h-[168px]",
+  allowSplit = true,
+  autoResize = true,
+  minHeightPx = 220,
+  placeholder = "写下详细背景、步骤清单或参考资料（支持 Markdown、Tab 缩进、粘贴或拖拽上传图片）…",
+  rows = 8,
+  minHeightClass,
   entityType,
   entityId,
 }: {
   value: string;
   onChange: (next: string) => void;
-  initialMode?: "edit" | "preview";
+  initialMode?: TaskMarkdownMode;
+  allowSplit?: boolean;
+  autoResize?: boolean;
+  minHeightPx?: number;
   placeholder?: string;
   rows?: number;
   minHeightClass?: string;
   entityType?: string;
   entityId?: string;
 }) {
-  const [mode, setMode] = useState<"edit" | "preview">(initialMode);
+  const [mode, setMode] = useState<TaskMarkdownMode>(() =>
+    resolveEditorMode(initialMode, allowSplit),
+  );
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    setMode(initialMode);
-  }, [initialMode]);
+    setMode(resolveEditorMode(initialMode, allowSplit));
+  }, [initialMode, allowSplit]);
+
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!el || !autoResize || mode === "preview") return;
+    el.style.height = "auto";
+    el.style.height = `${Math.max(minHeightPx, el.scrollHeight + 2)}px`;
+  }, [value, mode, minHeightPx, autoResize]);
+
+  function applyTextEdit(nextValue: string, selectionStart: number, selectionEnd: number) {
+    onChange(nextValue);
+    window.requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(selectionStart, selectionEnd);
+    });
+  }
 
   async function handleImageFiles(files: File[]) {
     const images = files.filter((f) => f.type.startsWith("image/"));
@@ -69,15 +108,8 @@ export function TaskMarkdownEditor({
         selEnd,
         uploaded,
       );
-      onChange(nextValue);
+      applyTextEdit(nextValue, nextCursor, nextCursor);
       toast.success(`已插入 ${uploaded.length} 张图片`);
-      window.requestAnimationFrame(() => {
-        const target = textareaRef.current;
-        if (target) {
-          target.focus();
-          target.setSelectionRange(nextCursor, nextCursor);
-        }
-      });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "图片上传失败");
     } finally {
@@ -139,12 +171,57 @@ export function TaskMarkdownEditor({
     }
 
     const updated = `${value.slice(0, start)}${replacement}${value.slice(end)}`;
-    onChange(updated);
-    window.requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(nextCursorStart, nextCursorEnd);
-    });
+    applyTextEdit(updated, nextCursorStart, nextCursorEnd);
   }
+
+  function handleTextareaKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const el = e.currentTarget;
+    const start = el.selectionStart ?? value.length;
+    const end = el.selectionEnd ?? value.length;
+
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const res = handleSmartTab(value, start, end, e.shiftKey);
+      applyTextEdit(res.nextValue, res.selectionStart, res.selectionEnd);
+      return;
+    }
+
+    if (e.key === "Enter" && !e.shiftKey) {
+      const res = handleSmartEnter(value, start, end);
+      if (res) {
+        e.preventDefault();
+        applyTextEdit(res.nextValue, res.selectionStart, res.selectionEnd);
+      }
+    }
+  }
+
+  const textareaHandlers = {
+    onPaste: (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+      const files = extractImageFilesFromDataTransfer(e.clipboardData);
+      if (files.length > 0) {
+        e.preventDefault();
+        void handleImageFiles(files);
+      }
+    },
+    onDragOver: (e: React.DragEvent<HTMLTextAreaElement>) => {
+      if (Array.from(e.dataTransfer.types ?? []).includes("Files")) {
+        e.preventDefault();
+        if (!dragOver) setDragOver(true);
+      }
+    },
+    onDragLeave: () => {
+      if (dragOver) setDragOver(false);
+    },
+    onDrop: (e: React.DragEvent<HTMLTextAreaElement>) => {
+      const files = extractImageFilesFromDataTransfer(e.dataTransfer);
+      setDragOver(false);
+      if (files.length > 0) {
+        e.preventDefault();
+        void handleImageFiles(files);
+      }
+    },
+  };
 
   return (
     <div className="space-y-2.5">
@@ -155,18 +232,37 @@ export function TaskMarkdownEditor({
             onClick={() => setMode("edit")}
             className={cn(
               "inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition-colors",
-              mode === "edit" ? "bg-surface font-medium text-ink shadow-xs" : "text-muted hover:text-ink",
+              mode === "edit"
+                ? "bg-surface font-medium text-ink shadow-xs"
+                : "text-muted hover:text-ink",
             )}
           >
             <Pencil className="size-3" />
             编辑
           </button>
+          {allowSplit ? (
+            <button
+              type="button"
+              onClick={() => setMode("split")}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition-colors",
+                mode === "split"
+                  ? "bg-surface font-medium text-ink shadow-xs"
+                  : "text-muted hover:text-ink",
+              )}
+            >
+              <Columns2 className="size-3" />
+              分栏
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => setMode("preview")}
             className={cn(
               "inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition-colors",
-              mode === "preview" ? "bg-surface font-medium text-ink shadow-xs" : "text-muted hover:text-ink",
+              mode === "preview"
+                ? "bg-surface font-medium text-ink shadow-xs"
+                : "text-muted hover:text-ink",
             )}
           >
             <Eye className="size-3" />
@@ -174,7 +270,7 @@ export function TaskMarkdownEditor({
           </button>
         </div>
 
-        {mode === "edit" ? (
+        {mode !== "preview" ? (
           <div className="flex flex-wrap items-center gap-0.5 text-muted">
             <input
               ref={fileInputRef}
@@ -223,39 +319,54 @@ export function TaskMarkdownEditor({
         )}
       </div>
 
-      {mode === "edit" ? (
+      {mode === "split" ? (
+        <div
+          className={cn(
+            "grid grid-cols-1 divide-y divide-line overflow-hidden rounded-xl border bg-surface-2/25 md:grid-cols-2 md:divide-x md:divide-y-0",
+            dragOver
+              ? "border-dashed border-[var(--accent)] bg-[var(--primitive-info-surface)]/30"
+              : "border-line",
+          )}
+        >
+          <textarea
+            ref={textareaRef}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={handleTextareaKeyDown}
+            {...textareaHandlers}
+            placeholder={placeholder}
+            rows={rows}
+            style={{ minHeight: `${minHeightPx}px` }}
+            className={cn(
+              "w-full bg-transparent px-4 py-3 text-sm leading-relaxed text-ink outline-none placeholder:text-muted/65",
+              autoResize ? "resize-none overflow-hidden" : "resize-y",
+              minHeightClass,
+            )}
+          />
+          <div
+            style={{ minHeight: `${minHeightPx}px` }}
+            className="markdown bg-surface/50 px-4 py-3 text-sm leading-relaxed text-ink"
+          >
+            {value.trim() ? (
+              <MarkdownContent content={value} />
+            ) : (
+              <p className="text-sm text-muted/55">右侧实时预览区，支持表格、清单与粘贴图片…</p>
+            )}
+          </div>
+        </div>
+      ) : mode === "edit" ? (
         <textarea
           ref={textareaRef}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          onPaste={(e) => {
-            const files = extractImageFilesFromDataTransfer(e.clipboardData);
-            if (files.length > 0) {
-              e.preventDefault();
-              void handleImageFiles(files);
-            }
-          }}
-          onDragOver={(e) => {
-            if (Array.from(e.dataTransfer.types ?? []).includes("Files")) {
-              e.preventDefault();
-              if (!dragOver) setDragOver(true);
-            }
-          }}
-          onDragLeave={() => {
-            if (dragOver) setDragOver(false);
-          }}
-          onDrop={(e) => {
-            const files = extractImageFilesFromDataTransfer(e.dataTransfer);
-            setDragOver(false);
-            if (files.length > 0) {
-              e.preventDefault();
-              void handleImageFiles(files);
-            }
-          }}
+          onKeyDown={handleTextareaKeyDown}
+          {...textareaHandlers}
           placeholder={placeholder}
           rows={rows}
+          style={{ minHeight: `${minHeightPx}px` }}
           className={cn(
-            "w-full resize-y rounded-xl border bg-surface-2/35 px-3.5 py-3 text-sm leading-relaxed text-ink outline-none transition-colors placeholder:text-muted/65 focus:border-line-strong focus:bg-surface",
+            "w-full rounded-xl border bg-surface-2/35 px-4 py-3 text-sm leading-relaxed text-ink outline-none transition-colors placeholder:text-muted/65 focus:border-line-strong focus:bg-surface",
+            autoResize ? "resize-none overflow-hidden" : "resize-y",
             dragOver
               ? "border-dashed border-[var(--accent)] bg-[var(--primitive-info-surface)]/30"
               : "border-line",
@@ -277,7 +388,8 @@ export function TaskMarkdownEditor({
               setMode("edit");
             }
           }}
-          className="min-h-[140px] cursor-text rounded-xl border border-transparent px-1 py-1 text-sm leading-relaxed text-ink transition-colors hover:border-line hover:bg-surface-2/25"
+          style={{ minHeight: `${minHeightPx}px` }}
+          className="cursor-text rounded-xl border border-line/70 bg-surface-2/20 px-4 py-3.5 text-sm leading-relaxed text-ink transition-colors hover:border-line-strong hover:bg-surface-2/35"
         >
           {value.trim() ? (
             <MarkdownContent content={value} />

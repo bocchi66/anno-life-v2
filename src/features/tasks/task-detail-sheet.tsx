@@ -358,8 +358,8 @@ export function TaskDetailSheet({
                   value={description}
                   onChange={setDescription}
                   initialMode="edit"
-                  rows={5}
-                  minHeightClass="min-h-[120px]"
+                  allowSplit={false}
+                  minHeightPx={200}
                   entityType="task"
                   entityId={task.id}
                   placeholder="补充细节、参考链接或粘贴/拖拽上传图片（支持 Markdown）…"

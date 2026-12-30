@@ -1,7 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CalendarDays, Check, ChevronDown, ChevronRight, Plus, Repeat, Trash2, X } from "lucide-react";
+import {
+  CalendarDays,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Maximize2,
+  Minimize2,
+  Plus,
+  Repeat,
+  Trash2,
+  X,
+} from "lucide-react";
 import type { TaskPriority, TaskRecurrenceRule, TaskStatus } from "@/db/schema";
 import type { TaskCategoryOption } from "@/lib/task-categories";
 import { Badge } from "@/components/ui/badge";
@@ -135,6 +146,7 @@ export function TaskNotionModal({
   const [draftSubtasks, setDraftSubtasks] = useState<Array<{ title: string; completed: boolean }>>([]);
   const [newSubtask, setNewSubtask] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -181,6 +193,7 @@ export function TaskNotionModal({
       setMoreOpen(false);
     }
     setNewSubtask("");
+    setExpanded(false);
   }, [open, mode, task, initialStartDate, initialDueDate, initialHour, initialPriority, initialStatus]);
 
   const remainingBadge = formatRemainingDaysBadge(dueDate || startDate, status);
@@ -283,12 +296,19 @@ export function TaskNotionModal({
       : draftSubtasks.map((s, idx) => ({ id: String(idx), title: s.title, completed: s.completed }));
 
   const markdownInitialMode =
-    mode === "edit" && Boolean(task?.description?.trim()) ? "preview" : "edit";
+    mode === "edit" && Boolean(task?.description?.trim()) ? "preview" : "split";
 
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="w-[min(96vw,48rem)] max-w-3xl gap-0 overflow-hidden p-0">
+        <DialogContent
+          className={cn(
+            "gap-0 overflow-hidden p-0 transition-[max-width,height] duration-200",
+            expanded
+              ? "h-[95vh] max-h-[95vh] w-[96vw] max-w-[96vw]"
+              : "max-h-[94vh] w-[min(96vw,64rem)] max-w-5xl",
+          )}
+        >
           <DialogTitle className="sr-only">
             {mode === "create" ? "新建待办" : `编辑待办：${title || task?.title || ""}`}
           </DialogTitle>
@@ -304,7 +324,10 @@ export function TaskNotionModal({
                 void handleSubmit();
               }
             }}
-            className="flex max-h-[88vh] flex-col"
+            className={cn(
+              "flex flex-col",
+              expanded ? "h-[95vh]" : "min-h-[84vh] max-h-[94vh]",
+            )}
           >
             {/* Top Utility Header */}
             <div className="flex min-h-[54px] items-center justify-between border-b border-line px-6 py-3 pr-14">
@@ -323,21 +346,44 @@ export function TaskNotionModal({
                   </span>
                 ) : null}
               </div>
-              {mode === "edit" && task ? (
+              <div className="flex items-center gap-1">
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="h-7 px-2 text-xs text-muted hover:text-[var(--apple-red)]"
-                  onClick={() => setConfirmDelete(true)}
+                  className="h-7 px-2 text-xs text-muted hover:text-ink"
+                  onClick={() => setExpanded((v) => !v)}
+                  aria-label={expanded ? "还原默认窗口大小" : "展开大屏写作"}
+                  title={expanded ? "还原默认窗口大小" : "展开大屏写作"}
                 >
-                  <Trash2 className="size-3.5" /> 删除
+                  {expanded ? (
+                    <>
+                      <Minimize2 className="size-3.5" />
+                      <span className="hidden sm:inline">还原</span>
+                    </>
+                  ) : (
+                    <>
+                      <Maximize2 className="size-3.5" />
+                      <span className="hidden sm:inline">放大</span>
+                    </>
+                  )}
                 </Button>
-              ) : null}
+                {mode === "edit" && task ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-xs text-muted hover:text-[var(--apple-red)]"
+                    onClick={() => setConfirmDelete(true)}
+                  >
+                    <Trash2 className="size-3.5" /> 删除
+                  </Button>
+                ) : null}
+              </div>
             </div>
 
             {/* Scrollable Notion-style Body */}
-            <div className="flex-1 space-y-6 overflow-y-auto px-6 py-6 sm:px-9">
+            <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5 sm:px-9">
               {/* Big Borderless Notion Title */}
               <div>
                 <input
@@ -647,11 +693,13 @@ export function TaskNotionModal({
                 </div>
               </div>
 
-              <div className="border-t border-line pt-5">
+              <div className="flex-1 border-t border-line pt-4">
                 <TaskMarkdownEditor
                   value={description}
                   onChange={setDescription}
                   initialMode={markdownInitialMode}
+                  allowSplit
+                  minHeightPx={expanded ? 600 : 420}
                   entityType="task"
                   entityId={task?.id}
                 />
