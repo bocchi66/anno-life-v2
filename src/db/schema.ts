@@ -465,12 +465,30 @@ export const memoRelations = pgTable(
   ],
 );
 
+export const documentFolders = pgTable(
+  "document_folders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    parentId: uuid("parent_id").references((): AnyPgColumn => documentFolders.id, {
+      onDelete: "set null",
+    }),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("document_folders_parent_order_idx").on(t.parentId, t.sortOrder, t.name)],
+);
+
 export const documents = pgTable(
   "documents",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     title: text("title").notNull(),
     category: text("category").notNull().default("知识笔记"),
+    folderId: uuid("folder_id").references(() => documentFolders.id, {
+      onDelete: "set null",
+    }),
     content: text("content").notNull().default(""),
     tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
     pinned: boolean("pinned").notNull().default(false),
@@ -480,6 +498,7 @@ export const documents = pgTable(
   },
   (t) => [
     index("documents_category_updated_idx").on(t.archived, t.category, t.updatedAt),
+    index("documents_folder_updated_idx").on(t.archived, t.folderId, t.updatedAt),
     index("documents_archived_updated_idx").on(t.archived, t.updatedAt),
   ],
 );
@@ -583,6 +602,7 @@ export const goals = pgTable(
     timeframe: text("timeframe"),
     startDate: date("start_date"),
     targetDate: date("target_date"),
+    isLongTerm: boolean("is_long_term").notNull().default(false),
     progress: integer("progress").notNull().default(0),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -626,6 +646,7 @@ export const projects = pgTable(
     color: text("color").notNull().default("#007AFF"),
     startDate: date("start_date"),
     dueDate: date("due_date"),
+    isLongTerm: boolean("is_long_term").notNull().default(false),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -917,6 +938,8 @@ export type TaskSubtask = typeof taskSubtasks.$inferSelect;
 export type Memo = typeof memos.$inferSelect;
 export type NewMemo = typeof memos.$inferInsert;
 export type MemoRelation = typeof memoRelations.$inferSelect;
+export type DocumentFolder = typeof documentFolders.$inferSelect;
+export type NewDocumentFolder = typeof documentFolders.$inferInsert;
 export type Document = typeof documents.$inferSelect;
 export type NewDocument = typeof documents.$inferInsert;
 export type Attachment = typeof attachments.$inferSelect;

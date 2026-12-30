@@ -37,9 +37,19 @@ export async function PATCH(
       .limit(1);
     if (!existing) return fail("NOT_FOUND", "目标不存在", 404);
 
+    const nextIsLongTerm =
+      data.isLongTerm !== undefined
+        ? data.isLongTerm
+        : data.targetDate
+          ? false
+          : existing.isLongTerm;
     const startDate = data.startDate !== undefined ? data.startDate : existing.startDate;
-    const targetDate = data.targetDate !== undefined ? data.targetDate : existing.targetDate;
-    if (startDate && targetDate && String(startDate) > String(targetDate)) {
+    const targetDate = nextIsLongTerm
+      ? null
+      : data.targetDate !== undefined
+        ? data.targetDate
+        : existing.targetDate;
+    if (!nextIsLongTerm && startDate && targetDate && String(startDate) > String(targetDate)) {
       return fail("VALIDATION_ERROR", "目标截止日期不能早于开始日期", 422);
     }
 
@@ -60,7 +70,12 @@ export async function PATCH(
         ...(data.status !== undefined ? { status: data.status } : {}),
         ...(data.timeframe !== undefined ? { timeframe: data.timeframe } : {}),
         ...(data.startDate !== undefined ? { startDate: data.startDate } : {}),
-        ...(data.targetDate !== undefined ? { targetDate: data.targetDate } : {}),
+        ...(nextIsLongTerm
+          ? { targetDate: null }
+          : data.targetDate !== undefined
+            ? { targetDate: data.targetDate }
+            : {}),
+        isLongTerm: nextIsLongTerm,
         ...(data.progress !== undefined ? { progress: data.progress } : {}),
         ...(completedAtPatch !== undefined ? { completedAt: completedAtPatch } : {}),
         updatedAt: new Date(),

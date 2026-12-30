@@ -1,10 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import {
   ArrowLeft,
   CalendarRange,
@@ -12,6 +10,7 @@ import {
   Columns2,
   Download,
   Eye,
+  ImagePlus,
   Loader2,
   PenLine,
   RefreshCw,
@@ -19,12 +18,18 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { MarkdownContent } from "@/components/markdown-content";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Input, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { apiFetch, jsonBody } from "@/lib/client-api";
+import {
+  extractImageFilesFromDataTransfer,
+  insertMarkdownImagesAtCursor,
+  uploadMarkdownImages,
+} from "@/lib/markdown-images";
 import { cn, formatHours, formatRelative } from "@/lib/utils";
 import { PERIOD_TYPE_META, type PeriodicReviewItem } from "./types";
 
@@ -49,6 +54,43 @@ export function ReviewEditorView({
   const [refreshing, setRefreshing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [summaryDragOver, setSummaryDragOver] = useState(false);
+  const summaryTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const summaryFileInputRef = useRef<HTMLInputElement>(null);
+
+  async function handleSummaryImageFiles(files: File[]) {
+    const images = files.filter((f) => f.type.startsWith("image/"));
+    if (images.length === 0) return;
+    const el = summaryTextareaRef.current;
+    const selStart = el?.selectionStart ?? summaryMd.length;
+    const selEnd = el?.selectionEnd ?? summaryMd.length;
+
+    setUploadingImage(true);
+    try {
+      const uploaded = await uploadMarkdownImages(images, "periodic_review", review.id);
+      if (uploaded.length === 0) return;
+      const { nextValue, nextCursor } = insertMarkdownImagesAtCursor(
+        summaryMd,
+        selStart,
+        selEnd,
+        uploaded,
+      );
+      setSummaryMd(nextValue);
+      toast.success(`已插入 ${uploaded.length} 张图片`);
+      window.requestAnimationFrame(() => {
+        const target = summaryTextareaRef.current;
+        if (target) {
+          target.focus();
+          target.setSelectionRange(nextCursor, nextCursor);
+        }
+      });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "图片上传失败");
+    } finally {
+      setUploadingImage(false);
+    }
+  }
 
   const periodMeta = PERIOD_TYPE_META[review.periodType];
   const snap = review.metricsSnapshot;
@@ -335,24 +377,54 @@ export function ReviewEditorView({
           <div>
             <p className="text-sm font-semibold text-ink">自由总结（Markdown）</p>
           </div>
-          <Tabs
-            variant="segmented"
-            size="sm"
-            value={mdMode}
-            onValueChange={(v) => setMdMode(v as MdMode)}
-          >
-            <TabsList>
-              <TabsTrigger value="edit">
-                <PenLine /> 编辑
-              </TabsTrigger>
-              <TabsTrigger value="split">
-                <Columns2 /> 分栏
-              </TabsTrigger>
-              <TabsTrigger value="preview">
-                <Eye /> 预览
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={summaryFileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? []);
+                e.target.value = "";
+                if (files.length > 0) void handleSummaryImageFiles(files);
+              }}
+            />
+            {mdMode !== "preview" ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={uploadingImage}
+                onClick={() => summaryFileInputRef.current?.click()}
+              >
+                {uploadingImage ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <ImagePlus className="size-3.5" />
+                )}
+                上传图片
+              </Button>
+            ) : null}
+            <Tabs
+              variant="segmented"
+              size="sm"
+              value={mdMode}
+              onValueChange={(v) => setMdMode(v as MdMode)}
+            >
+              <TabsList>
+                <TabsTrigger value="edit">
+                  <PenLine /> 编辑
+                </TabsTrigger>
+                <TabsTrigger value="split">
+                  <Columns2 /> 分栏
+                </TabsTrigger>
+                <TabsTrigger value="preview">
+                  <Eye /> 预览
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </div>
         </div>
 
         <div
@@ -363,17 +435,45 @@ export function ReviewEditorView({
         >
           {mdMode !== "preview" ? (
             <textarea
+              ref={summaryTextareaRef}
               value={summaryMd}
               onChange={(e) => setSummaryMd(e.target.value)}
-              placeholder="用 Markdown 写下本周期的完整复盘与洞见…"
-              className="min-h-[320px] w-full resize-y bg-transparent p-5 font-mono text-sm leading-relaxed text-ink outline-none placeholder:text-muted/60"
+              onPaste={(e) => {
+                const files = extractImageFilesFromDataTransfer(e.clipboardData);
+                if (files.length > 0) {
+                  e.preventDefault();
+                  void handleSummaryImageFiles(files);
+                }
+              }}
+              onDragOver={(e) => {
+                if (Array.from(e.dataTransfer.types ?? []).includes("Files")) {
+                  e.preventDefault();
+                  if (!summaryDragOver) setSummaryDragOver(true);
+                }
+              }}
+              onDragLeave={() => {
+                if (summaryDragOver) setSummaryDragOver(false);
+              }}
+              onDrop={(e) => {
+                const files = extractImageFilesFromDataTransfer(e.dataTransfer);
+                setSummaryDragOver(false);
+                if (files.length > 0) {
+                  e.preventDefault();
+                  void handleSummaryImageFiles(files);
+                }
+              }}
+              placeholder="用 Markdown 写下本周期的完整复盘与洞见（支持点击上传、粘贴或拖拽图片）…"
+              className={cn(
+                "min-h-[320px] w-full resize-y bg-transparent p-5 font-mono text-sm leading-relaxed text-ink outline-none placeholder:text-muted/60",
+                summaryDragOver && "bg-[var(--primitive-info-surface)]/25 ring-2 ring-inset ring-[var(--accent)]",
+              )}
             />
           ) : null}
 
           {mdMode !== "edit" ? (
             <div className="prose-notes min-h-[320px] p-5 text-sm leading-relaxed text-ink-soft">
               {summaryMd.trim() ? (
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{summaryMd}</ReactMarkdown>
+                <MarkdownContent content={summaryMd} />
               ) : (
                 <p className="text-muted/70">暂无总结内容，可在左侧开始撰写…</p>
               )}

@@ -3,7 +3,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { CalendarDays, Kanban, LayoutGrid, ListChecks, Plus, Search } from "lucide-react";
+import {
+  CalendarCheck2,
+  CalendarDays,
+  CheckCircle2,
+  Copy,
+  Kanban,
+  LayoutGrid,
+  ListChecks,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import type { TaskPriority, TaskStatus } from "@/db/schema";
 import { apiFetch, jsonBody } from "@/lib/client-api";
@@ -14,13 +27,13 @@ import {
 } from "@/lib/task-calendar-prefs";
 import { DEFAULT_TASK_CATEGORIES, type TaskCategoryOption } from "@/lib/task-categories";
 import { Button } from "@/components/ui/button";
+import { useContextMenu } from "@/components/ui/context-menu";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { todayISO } from "@/lib/utils";
 import { CalendarView } from "./calendar-view";
-import { TaskContextMenu, type TaskContextMenuState } from "./task-context-menu";
 import type { TaskCreatePayload, TaskSavePatch } from "./task-notion-modal";
 
 const BoardView = dynamic(() => import("./board-view").then((m) => m.BoardView), {
@@ -96,7 +109,7 @@ export function TaskWorkspace({
   const [creating, setCreating] = useState(false);
 
   const [hasOpenedModal, setHasOpenedModal] = useState(false);
-  const [contextMenu, setContextMenu] = useState<TaskContextMenuState | null>(null);
+  const { openContextMenu } = useContextMenu();
   const [pendingDeleteTask, setPendingDeleteTask] = useState<TaskItem | null>(null);
   const [deletingTask, setDeletingTask] = useState(false);
   const [notionModal, setNotionModal] = useState<{
@@ -444,9 +457,94 @@ export function TaskWorkspace({
   }
 
   function handleTaskContextMenu(event: React.MouseEvent, task: TaskItem) {
-    event.preventDefault();
-    event.stopPropagation();
-    setContextMenu({ x: event.clientX, y: event.clientY, task });
+    const today = todayISO();
+    const done = task.status === "done";
+    const isTodayTask = task.startDate === today && task.dueDate === today;
+
+    openContextMenu(event, {
+      title: task.title,
+      items: [
+        {
+          type: "item",
+          label: "编辑详情",
+          icon: <Pencil />,
+          onSelect: () => openEditModal(task),
+        },
+        {
+          type: "item",
+          label: done ? "标为未完成" : "标记已完成",
+          icon: done ? (
+            <RotateCcw />
+          ) : (
+            <CheckCircle2 className="text-[var(--apple-green)]" />
+          ),
+          onSelect: () => void handleToggleDone(task),
+        },
+        {
+          type: "pills",
+          label: "优先级",
+          options: (["p1", "p2", "p3", "p4"] as const).map((p) => ({
+            value: p,
+            label: p.toUpperCase(),
+            active: task.priority === p,
+            onSelect: () => {
+              if (task.priority !== p) void handlePatch(task.id, { priority: p });
+            },
+          })),
+        },
+        ...(!isTodayTask
+          ? [
+              {
+                type: "item" as const,
+                label: "安排到今天",
+                icon: <CalendarCheck2 />,
+                onSelect: () => void handlePatch(task.id, { startDate: today, dueDate: today }),
+              },
+            ]
+          : []),
+        {
+          type: "item",
+          label: "复制标题",
+          icon: <Copy />,
+          onSelect: () => {
+            void navigator.clipboard.writeText(task.title);
+            toast.success("已复制待办标题");
+          },
+        },
+        { type: "separator" },
+        {
+          type: "item",
+          label: "删除待办",
+          icon: <Trash2 />,
+          danger: true,
+          onSelect: () => setPendingDeleteTask(task),
+        },
+      ],
+    });
+  }
+
+  function handleDayContextMenu(
+    event: React.MouseEvent,
+    ymd: string,
+    switchToDay: () => void,
+  ) {
+    openContextMenu(event, {
+      title: ymd,
+      items: [
+        {
+          type: "item",
+          label: "在此日期新建待办",
+          icon: <Plus />,
+          onSelect: () => openDateCreateModal(ymd),
+        },
+        {
+          type: "item",
+          label: "查看当日视图",
+          icon: <CalendarDays />,
+          onSelect: switchToDay,
+        },
+      ],
+    });
   }
 
   async function confirmContextDelete() {
@@ -615,6 +713,7 @@ export function TaskWorkspace({
           onSelectTask={openEditModal}
           onToggleDone={(t) => void handleToggleDone(t)}
           onContextMenuTask={handleTaskContextMenu}
+          onContextMenuDay={handleDayContextMenu}
           onQuickCreateForDate={openDateCreateModal}
           onReschedule={(id, date, hour, origin) => void handleReschedule(id, date, hour, origin)}
           onUpdateDateRange={(id, start, due) => void handleUpdateDateRange(id, start, due)}
@@ -695,14 +794,6 @@ export function TaskWorkspace({
           onDeleteSubtask={handleDeleteSubtask}
         />
       ) : null}
-
-      <TaskContextMenu
-        state={contextMenu}
-        onClose={() => setContextMenu(null)}
-        onEdit={openEditModal}
-        onToggleDone={(t) => void handleToggleDone(t)}
-        onRequestDelete={(t) => setPendingDeleteTask(t)}
-      />
 
       <ConfirmDialog
         open={Boolean(pendingDeleteTask)}

@@ -394,6 +394,7 @@ export const memoRelationCreateSchema = z.object({
 export const documentCreateSchema = z.object({
   title: z.string().trim().min(1, "文档标题不能为空").max(300),
   category: z.string().trim().min(1).max(60).optional().default("知识笔记"),
+  folderId: z.string().uuid("无效的文件夹 ID").nullable().optional(),
   content: z.string().max(200000).optional().default(""),
   tags: z.array(z.string().trim().min(1).max(60)).max(30).optional().default([]),
   pinned: z.boolean().optional().default(false),
@@ -402,10 +403,26 @@ export const documentCreateSchema = z.object({
 export const documentUpdateSchema = z.object({
   title: z.string().trim().min(1, "文档标题不能为空").max(300).optional(),
   category: z.string().trim().min(1).max(60).optional(),
+  folderId: z.string().uuid("无效的文件夹 ID").nullable().optional(),
   content: z.string().max(200000).optional(),
   tags: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
   pinned: z.boolean().optional(),
   archived: z.boolean().optional(),
+});
+
+export const documentFolderCreateSchema = z.object({
+  name: z.string().trim().min(1, "文件夹名称不能为空").max(48, "文件夹名称最多 48 字"),
+  parentId: z.string().uuid("无效的父文件夹 ID").nullable().optional().default(null),
+});
+
+export const documentFolderUpdateSchema = z.object({
+  name: z.string().trim().min(1, "文件夹名称不能为空").max(48, "文件夹名称最多 48 字").optional(),
+  parentId: z.string().uuid("无效的父文件夹 ID").nullable().optional(),
+  sortOrder: z.number().int().min(-10000).max(10000).optional(),
+});
+
+export const documentFolderDeleteSchema = z.object({
+  mode: z.enum(["move_up", "cascade"]).optional().default("move_up"),
 });
 
 export const API_TOKEN_SCOPES = ["read", "memos:write", "tasks:write"] as const;
@@ -456,9 +473,10 @@ export const goalCreateSchema = z
     timeframe: z.string().trim().max(40).nullable().optional(),
     startDate: nullableDate,
     targetDate: nullableDate,
+    isLongTerm: z.boolean().optional().default(false),
     progress: z.number().int().min(0).max(100).optional().default(0),
   })
-  .refine((d) => !(d.startDate && d.targetDate && d.startDate > d.targetDate), {
+  .refine((d) => d.isLongTerm || !(d.startDate && d.targetDate && d.startDate > d.targetDate), {
     message: "目标截止日期不能早于开始日期",
     path: ["targetDate"],
   });
@@ -472,9 +490,10 @@ export const goalUpdateSchema = z
     timeframe: z.string().trim().max(40).nullable().optional(),
     startDate: nullableDate,
     targetDate: nullableDate,
+    isLongTerm: z.boolean().optional(),
     progress: z.number().int().min(0).max(100).optional(),
   })
-  .refine((d) => !(d.startDate && d.targetDate && d.startDate > d.targetDate), {
+  .refine((d) => d.isLongTerm || !(d.startDate && d.targetDate && d.startDate > d.targetDate), {
     message: "目标截止日期不能早于开始日期",
     path: ["targetDate"],
   });
@@ -511,9 +530,10 @@ export const projectCreateSchema = z
     color: hexColorSchema.optional().default("#007AFF"),
     startDate: nullableDate,
     dueDate: nullableDate,
+    isLongTerm: z.boolean().optional().default(false),
     sortOrder: z.number().int().min(-1000).max(1000).optional().default(0),
   })
-  .refine((d) => !(d.startDate && d.dueDate && d.startDate > d.dueDate), {
+  .refine((d) => d.isLongTerm || !(d.startDate && d.dueDate && d.startDate > d.dueDate), {
     message: "项目截止日期不能早于开始日期",
     path: ["dueDate"],
   });
@@ -528,9 +548,10 @@ export const projectUpdateSchema = z
     color: hexColorSchema.optional(),
     startDate: nullableDate,
     dueDate: nullableDate,
+    isLongTerm: z.boolean().optional(),
     sortOrder: z.number().int().min(-1000).max(1000).optional(),
   })
-  .refine((d) => !(d.startDate && d.dueDate && d.startDate > d.dueDate), {
+  .refine((d) => d.isLongTerm || !(d.startDate && d.dueDate && d.startDate > d.dueDate), {
     message: "项目截止日期不能早于开始日期",
     path: ["dueDate"],
   });

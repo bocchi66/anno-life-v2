@@ -40,7 +40,8 @@ export async function POST(request: Request) {
         status: data.status,
         color: data.color,
         startDate: data.startDate ?? null,
-        dueDate: data.dueDate ?? null,
+        dueDate: data.isLongTerm ? null : (data.dueDate ?? null),
+        isLongTerm: data.isLongTerm,
         completedAt: data.status === "completed" ? new Date() : null,
         sortOrder: data.sortOrder,
       })

@@ -1,5 +1,9 @@
 import { getDb, schema } from "@/db";
-import { handleRouteError, ok, readJson } from "@/lib/api";
+import { fail, handleRouteError, ok, readJson } from "@/lib/api";
+import {
+  DocFolderError,
+  resolveDocumentCategoryForFolder,
+} from "@/lib/doc-folders-server";
 import { listDocuments } from "@/lib/memos";
 import { documentCreateSchema } from "@/lib/validation";
 
@@ -23,11 +27,18 @@ export async function POST(request: Request) {
     const data = documentCreateSchema.parse(raw);
     const db = await getDb();
 
+    const folderId = data.folderId !== undefined ? data.folderId : null;
+    const category =
+      data.folderId !== undefined
+        ? await resolveDocumentCategoryForFolder(data.folderId, db)
+        : data.category;
+
     const [created] = await db
       .insert(schema.documents)
       .values({
         title: data.title,
-        category: data.category,
+        category,
+        folderId,
         content: data.content,
         tags: data.tags,
         pinned: data.pinned,
@@ -36,6 +47,9 @@ export async function POST(request: Request) {
 
     return ok(created, null, 201);
   } catch (error) {
+    if (error instanceof DocFolderError) {
+      return fail(error.code, error.message, error.status);
+    }
     return handleRouteError(error);
   }
 }

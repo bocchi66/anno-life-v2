@@ -652,6 +652,8 @@ export function TaskNotionModal({
                   value={description}
                   onChange={setDescription}
                   initialMode={markdownInitialMode}
+                  entityType="task"
+                  entityId={task?.id}
                 />
               </div>
             </div>

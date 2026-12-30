@@ -6,6 +6,13 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
 import type { DB } from "@/db";
+import { formatGoalProjectDateRange } from "@/features/goals/types";
+import {
+  goalCreateSchema,
+  goalUpdateSchema,
+  projectCreateSchema,
+  projectUpdateSchema,
+} from "./validation";
 import {
   computeWeightedGoalProgress,
   getGoalWithDetails,
@@ -150,5 +157,87 @@ describe("goals, key results, and projects database integration", () => {
 
     const filteredByProject = await listTasksWithSubtasks({ projectId: project.id }, db);
     expect(filteredByProject).toHaveLength(3);
+  });
+
+  it("supports long-term goals and projects with schema validation and date range formatting", async () => {
+    expect(formatGoalProjectDateRange("2026-12-30", null, true)).toBe("2026-12-30 → 长期");
+    expect(formatGoalProjectDateRange(null, null, true)).toBe("长期进行");
+    expect(formatGoalProjectDateRange("2026-01-01", "2026-12-31", false)).toBe(
+      "2026-01-01 → 2026-12-31",
+    );
+    expect(formatGoalProjectDateRange(null, "2026-12-31", false)).toBe("截止 2026-12-31");
+    expect(formatGoalProjectDateRange("2026-01-01", null, false)).toBe("开始 2026-01-01");
+    expect(formatGoalProjectDateRange(null, null, false)).toBeNull();
+
+    // Long-term validation skips end-before-start check, whereas fixed dates still enforce it
+    expect(
+      goalCreateSchema.parse({
+        title: "终身学习计划",
+        startDate: "2026-12-30",
+        targetDate: null,
+        isLongTerm: true,
+      }),
+    ).toMatchObject({ isLongTerm: true, targetDate: null });
+
+    expect(
+      projectCreateSchema.parse({
+        title: "个人知识库维护",
+        startDate: "2026-12-30",
+        dueDate: null,
+        isLongTerm: true,
+      }),
+    ).toMatchObject({ isLongTerm: true, dueDate: null });
+
+    expect(() =>
+      goalCreateSchema.parse({
+        title: "非法日期目标",
+        startDate: "2026-12-30",
+        targetDate: "2026-12-01",
+        isLongTerm: false,
+      }),
+    ).toThrow();
+
+    expect(() =>
+      projectUpdateSchema.parse({
+        startDate: "2026-12-30",
+        dueDate: "2026-12-01",
+        isLongTerm: false,
+      }),
+    ).toThrow();
+
+    expect(
+      goalUpdateSchema.parse({
+        targetDate: null,
+        isLongTerm: true,
+      }),
+    ).toMatchObject({ isLongTerm: true, targetDate: null });
+
+    const [ltGoal] = await db
+      .insert(schema.goals)
+      .values({
+        title: "长期健康管理",
+        startDate: "2026-01-01",
+        targetDate: null,
+        isLongTerm: true,
+      })
+      .returning();
+    const [ltProject] = await db
+      .insert(schema.projects)
+      .values({
+        goalId: ltGoal.id,
+        title: "日常体系迭代",
+        startDate: "2026-06-01",
+        dueDate: null,
+        isLongTerm: true,
+      })
+      .returning();
+
+    const goalDetail = await getGoalWithDetails(ltGoal.id, db);
+    expect(goalDetail?.isLongTerm).toBe(true);
+    expect(goalDetail?.targetDate).toBeNull();
+
+    const projectDetail = await getProjectDetail(ltProject.id, db);
+    expect(projectDetail?.isLongTerm).toBe(true);
+    expect(projectDetail?.dueDate).toBeNull();
   });
 });

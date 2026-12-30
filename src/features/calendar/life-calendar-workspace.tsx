@@ -2,12 +2,14 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowUpRight,
   CalendarCheck2,
   CalendarRange,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Loader2,
   PanelRightOpen,
   RotateCcw,
@@ -16,6 +18,7 @@ import {
 import { toast } from "sonner";
 import { Cover } from "@/components/media/cover";
 import { Button } from "@/components/ui/button";
+import { useContextMenu } from "@/components/ui/context-menu";
 import {
   Sheet,
   SheetBody,
@@ -67,6 +70,8 @@ export function LifeCalendarWorkspace({
   initialPayload: LifeCalendarMonthPayload;
   initialPrefs?: LifeCalendarPrefs;
 }) {
+  const router = useRouter();
+  const { openContextMenu } = useContextMenu();
   const [payload, setPayload] = useState<LifeCalendarMonthPayload>(initialPayload);
   const [prefs, setPrefs] = useState<LifeCalendarPrefs>(initialPrefs);
   const [prefsSaveState, setPrefsSaveState] = useState<"idle" | "saving" | "saved">("idle");
@@ -486,6 +491,32 @@ export function LifeCalendarWorkspace({
                         cellMinHeight={prefs.cellMinHeight}
                         onSelect={handleSelectDay}
                         onToggleExpand={handleToggleWeekExpand}
+                        onContextMenuDay={(event, ymd, inMonth) => {
+                          openContextMenu(event, {
+                            title: formatDayHeading(ymd),
+                            subtitle: ymd,
+                            items: [
+                              {
+                                type: "item",
+                                label: "查看当日明细",
+                                icon: <PanelRightOpen />,
+                                onSelect: () => handleSelectDay(ymd, inMonth),
+                              },
+                              {
+                                type: "item",
+                                label: "前往待办规划",
+                                icon: <CalendarCheck2 />,
+                                onSelect: () => router.push("/tasks"),
+                              },
+                              {
+                                type: "item",
+                                label: "查看当日闪念",
+                                icon: <StickyNote />,
+                                onSelect: () => router.push(`/memos?date=${ymd}`),
+                              },
+                            ],
+                          });
+                        }}
                       />
                     );
                   })}
@@ -549,6 +580,29 @@ export function LifeCalendarWorkspace({
                     <Link
                       key={ev.id}
                       href={ev.href}
+                      onContextMenu={(e) => {
+                        openContextMenu(e, {
+                          title: ev.title,
+                          subtitle: catMeta.label,
+                          items: [
+                            {
+                              type: "item",
+                              label: "前往详情",
+                              icon: <ArrowUpRight />,
+                              onSelect: () => router.push(ev.href),
+                            },
+                            {
+                              type: "item",
+                              label: "复制标题",
+                              icon: <Copy />,
+                              onSelect: () => {
+                                void navigator.clipboard.writeText(ev.title);
+                                toast.success("已复制标题");
+                              },
+                            },
+                          ],
+                        });
+                      }}
                       className="group flex items-start gap-3 rounded-xl border border-line bg-surface-2/40 p-3 transition-colors hover:border-line-strong hover:bg-surface-2/75"
                     >
                       <span
@@ -636,6 +690,7 @@ const CalendarDayCell = memo(function CalendarDayCell({
   cellMinHeight,
   onSelect,
   onToggleExpand,
+  onContextMenuDay,
 }: {
   day: { ymd: string; dayNum: number; inMonth: boolean };
   weekKey: string;
@@ -654,6 +709,7 @@ const CalendarDayCell = memo(function CalendarDayCell({
   cellMinHeight: number;
   onSelect: (ymd: string, inMonth: boolean) => void;
   onToggleExpand: (weekKey: string) => void;
+  onContextMenuDay: (event: React.MouseEvent, ymd: string, inMonth: boolean) => void;
 }) {
   const list = dayEvents ?? [];
   const hasOverflow = list.length > maxVisible;
@@ -665,6 +721,7 @@ const CalendarDayCell = memo(function CalendarDayCell({
       role="button"
       tabIndex={0}
       onClick={() => onSelect(day.ymd, day.inMonth)}
+      onContextMenu={(e) => onContextMenuDay(e, day.ymd, day.inMonth)}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {

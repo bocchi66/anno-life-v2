@@ -80,6 +80,7 @@ export function CalendarView({
   onSelectTask,
   onToggleDone,
   onContextMenuTask,
+  onContextMenuDay,
   onQuickCreateForDate,
   onReschedule,
   onUpdateDateRange,
@@ -93,6 +94,7 @@ export function CalendarView({
   onSelectTask: (task: TaskItem) => void;
   onToggleDone: (task: TaskItem) => void;
   onContextMenuTask?: (event: React.MouseEvent, task: TaskItem) => void;
+  onContextMenuDay?: (event: React.MouseEvent, ymd: string, switchToDay: () => void) => void;
   onQuickCreateForDate: (dueDate: string, hour?: number) => void;
   onReschedule: (
     taskId: string,
@@ -565,6 +567,12 @@ export function CalendarView({
                         <div
                           key={cell.ymd}
                           data-calendar-date={cell.ymd}
+                          onContextMenu={(e) =>
+                            onContextMenuDay?.(e, cell.ymd, () => {
+                              setAnchorYmd(cell.ymd);
+                              setZoom("day");
+                            })
+                          }
                           onDragOver={(e) => {
                             e.preventDefault();
                             if (dragOverKey !== cell.ymd) setDragOverKey(cell.ymd);
@@ -755,6 +763,12 @@ export function CalendarView({
                   <div
                     key={`bg-${ymd}`}
                     data-calendar-date={ymd}
+                    onContextMenu={(e) =>
+                      onContextMenuDay?.(e, ymd, () => {
+                        setAnchorYmd(ymd);
+                        setZoom("day");
+                      })
+                    }
                     onDragOver={(e) => {
                       e.preventDefault();
                       if (dragOverKey !== `allday-${ymd}`) setDragOverKey(`allday-${ymd}`);

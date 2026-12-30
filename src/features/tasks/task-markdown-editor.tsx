@@ -1,21 +1,36 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { Bold, Code2, Eye, Heading2, Link2, ListTodo, Pencil, Quote } from "lucide-react";
-import { remarkSoftBreaks } from "@/lib/memo-tags";
+import {
+  Bold,
+  Code2,
+  Eye,
+  Heading2,
+  ImagePlus,
+  Link2,
+  ListTodo,
+  Loader2,
+  Pencil,
+  Quote,
+} from "lucide-react";
+import { toast } from "sonner";
+import { MarkdownContent } from "@/components/markdown-content";
+import {
+  extractImageFilesFromDataTransfer,
+  insertMarkdownImagesAtCursor,
+  uploadMarkdownImages,
+} from "@/lib/markdown-images";
 import { cn } from "@/lib/utils";
-
-const REMARK_PLUGINS = [remarkGfm, remarkSoftBreaks];
 
 export function TaskMarkdownEditor({
   value,
   onChange,
   initialMode = "edit",
-  placeholder = "写下待办的详细背景、步骤清单或参考链接（支持 Markdown）…",
+  placeholder = "写下详细背景、步骤清单或参考资料（支持 Markdown、粘贴或拖拽上传图片）…",
   rows = 7,
   minHeightClass = "min-h-[168px]",
+  entityType,
+  entityId,
 }: {
   value: string;
   onChange: (next: string) => void;
@@ -23,13 +38,52 @@ export function TaskMarkdownEditor({
   placeholder?: string;
   rows?: number;
   minHeightClass?: string;
+  entityType?: string;
+  entityId?: string;
 }) {
   const [mode, setMode] = useState<"edit" | "preview">(initialMode);
+  const [uploading, setUploading] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setMode(initialMode);
   }, [initialMode]);
+
+  async function handleImageFiles(files: File[]) {
+    const images = files.filter((f) => f.type.startsWith("image/"));
+    if (images.length === 0) return;
+
+    const el = textareaRef.current;
+    const selStart = el?.selectionStart ?? value.length;
+    const selEnd = el?.selectionEnd ?? value.length;
+
+    setUploading(true);
+    try {
+      const uploaded = await uploadMarkdownImages(images, entityType, entityId);
+      if (uploaded.length === 0) return;
+      const { nextValue, nextCursor } = insertMarkdownImagesAtCursor(
+        value,
+        selStart,
+        selEnd,
+        uploaded,
+      );
+      onChange(nextValue);
+      toast.success(`已插入 ${uploaded.length} 张图片`);
+      window.requestAnimationFrame(() => {
+        const target = textareaRef.current;
+        if (target) {
+          target.focus();
+          target.setSelectionRange(nextCursor, nextCursor);
+        }
+      });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "图片上传失败");
+    } finally {
+      setUploading(false);
+    }
+  }
 
   function applyFormat(
     kind: "heading" | "bold" | "checklist" | "quote" | "code" | "link",
@@ -122,6 +176,18 @@ export function TaskMarkdownEditor({
 
         {mode === "edit" ? (
           <div className="flex flex-wrap items-center gap-0.5 text-muted">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? []);
+                e.target.value = "";
+                if (files.length > 0) void handleImageFiles(files);
+              }}
+            />
             <ToolbarBtn label="二级标题" onClick={() => applyFormat("heading")}>
               <Heading2 className="size-3.5" />
             </ToolbarBtn>
@@ -140,9 +206,20 @@ export function TaskMarkdownEditor({
             <ToolbarBtn label="链接" onClick={() => applyFormat("link")}>
               <Link2 className="size-3.5" />
             </ToolbarBtn>
+            <ToolbarBtn
+              label="上传图片"
+              disabled={uploading}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {uploading ? (
+                <Loader2 className="size-3.5 animate-spin text-[var(--accent)]" />
+              ) : (
+                <ImagePlus className="size-3.5" />
+              )}
+            </ToolbarBtn>
           </div>
         ) : (
-          <span className="text-[11px] text-muted">点击正文内容可继续编辑</span>
+          <span className="text-[11px] text-muted">点击正文可编辑，点击图片可放大</span>
         )}
       </div>
 
@@ -151,10 +228,37 @@ export function TaskMarkdownEditor({
           ref={textareaRef}
           value={value}
           onChange={(e) => onChange(e.target.value)}
+          onPaste={(e) => {
+            const files = extractImageFilesFromDataTransfer(e.clipboardData);
+            if (files.length > 0) {
+              e.preventDefault();
+              void handleImageFiles(files);
+            }
+          }}
+          onDragOver={(e) => {
+            if (Array.from(e.dataTransfer.types ?? []).includes("Files")) {
+              e.preventDefault();
+              if (!dragOver) setDragOver(true);
+            }
+          }}
+          onDragLeave={() => {
+            if (dragOver) setDragOver(false);
+          }}
+          onDrop={(e) => {
+            const files = extractImageFilesFromDataTransfer(e.dataTransfer);
+            setDragOver(false);
+            if (files.length > 0) {
+              e.preventDefault();
+              void handleImageFiles(files);
+            }
+          }}
           placeholder={placeholder}
           rows={rows}
           className={cn(
-            "w-full resize-y rounded-xl border border-line bg-surface-2/35 px-3.5 py-3 text-sm leading-relaxed text-ink outline-none transition-colors placeholder:text-muted/65 focus:border-line-strong focus:bg-surface",
+            "w-full resize-y rounded-xl border bg-surface-2/35 px-3.5 py-3 text-sm leading-relaxed text-ink outline-none transition-colors placeholder:text-muted/65 focus:border-line-strong focus:bg-surface",
+            dragOver
+              ? "border-dashed border-[var(--accent)] bg-[var(--primitive-info-surface)]/30"
+              : "border-line",
             minHeightClass,
           )}
         />
@@ -167,6 +271,7 @@ export function TaskMarkdownEditor({
             window.setTimeout(() => textareaRef.current?.focus(), 20);
           }}
           onKeyDown={(e) => {
+            if (e.target !== e.currentTarget) return;
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
               setMode("edit");
@@ -175,9 +280,7 @@ export function TaskMarkdownEditor({
           className="min-h-[140px] cursor-text rounded-xl border border-transparent px-1 py-1 text-sm leading-relaxed text-ink transition-colors hover:border-line hover:bg-surface-2/25"
         >
           {value.trim() ? (
-            <div className="space-y-2.5 [&_a]:text-[var(--accent)] [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-line-strong [&_blockquote]:pl-3 [&_blockquote]:text-muted [&_code]:rounded [&_code]:bg-surface-2 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.86em] [&_h1]:text-lg [&_h1]:font-semibold [&_h2]:text-base [&_h2]:font-semibold [&_h3]:text-sm [&_h3]:font-semibold [&_input[type=checkbox]]:mr-1.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:border [&_pre]:border-line [&_pre]:bg-surface-2/80 [&_pre]:p-3 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ul]:list-disc [&_ul]:pl-5">
-              <ReactMarkdown remarkPlugins={REMARK_PLUGINS}>{value}</ReactMarkdown>
-            </div>
+            <MarkdownContent content={value} />
           ) : (
             <p className="py-4 text-sm text-muted/65">暂无详细内容，点击此处添加 Markdown 说明…</p>
           )}
@@ -190,19 +293,22 @@ export function TaskMarkdownEditor({
 function ToolbarBtn({
   label,
   onClick,
+  disabled = false,
   children,
 }: {
   label: string;
   onClick: () => void;
+  disabled?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <button
       type="button"
+      disabled={disabled}
       onClick={onClick}
       title={label}
       aria-label={label}
-      className="grid size-7 place-items-center rounded-md transition-colors hover:bg-surface-2 hover:text-ink"
+      className="grid size-7 place-items-center rounded-md transition-colors hover:bg-surface-2 hover:text-ink disabled:opacity-50"
     >
       {children}
     </button>

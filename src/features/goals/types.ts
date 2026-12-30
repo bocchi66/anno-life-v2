@@ -39,6 +39,7 @@ export interface GoalItem {
   timeframe: string | null;
   startDate: string | null;
   targetDate: string | null;
+  isLongTerm: boolean;
   progress: number;
   completedAt: string | null;
   createdAt: string;
@@ -61,6 +62,7 @@ export interface ProjectItem {
   color: string;
   startDate: string | null;
   dueDate: string | null;
+  isLongTerm: boolean;
   completedAt: string | null;
   sortOrder: number;
   createdAt: string;
@@ -107,6 +109,7 @@ export function serializeGoal(goal: GoalWithDetails): GoalItem {
     timeframe: goal.timeframe,
     startDate: goal.startDate ? toDateOnly(goal.startDate) || null : null,
     targetDate: goal.targetDate ? toDateOnly(goal.targetDate) || null : null,
+    isLongTerm: Boolean(goal.isLongTerm),
     progress: goal.progress,
     completedAt: goal.completedAt ? new Date(goal.completedAt).toISOString() : null,
     createdAt: new Date(goal.createdAt).toISOString(),
@@ -131,6 +134,7 @@ export function serializeProject(project: ProjectWithStats): ProjectItem {
     color: project.color,
     startDate: project.startDate ? toDateOnly(project.startDate) || null : null,
     dueDate: project.dueDate ? toDateOnly(project.dueDate) || null : null,
+    isLongTerm: Boolean(project.isLongTerm),
     completedAt: project.completedAt ? new Date(project.completedAt).toISOString() : null,
     sortOrder: project.sortOrder,
     createdAt: new Date(project.createdAt).toISOString(),
@@ -144,6 +148,20 @@ export function serializeProjectDetail(detail: ProjectDetailBundle): ProjectDeta
     ...serializeProject(detail),
     tasks: (detail.tasks ?? []).map(serializeTask),
   };
+}
+
+export function formatGoalProjectDateRange(
+  startDate: string | null,
+  endDate: string | null,
+  isLongTerm: boolean,
+): string | null {
+  if (isLongTerm) {
+    return startDate ? `${startDate} → 长期` : "长期进行";
+  }
+  if (startDate && endDate) return `${startDate} → ${endDate}`;
+  if (endDate) return `截止 ${endDate}`;
+  if (startDate) return `开始 ${startDate}`;
+  return null;
 }
 
 export function computeKeyResultPercent(

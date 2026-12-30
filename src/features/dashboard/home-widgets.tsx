@@ -3,10 +3,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, Circle, Flame, Loader2, Pin, Plus, Repeat } from "lucide-react";
+import { ArrowUpRight, Check, Circle, Copy, Flame, Loader2, Pin, Plus, Repeat, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import type { TaskPriority } from "@/db/schema";
 import { Button } from "@/components/ui/button";
+import { useContextMenu } from "@/components/ui/context-menu";
 import { formatHabitFrequency, habitStreakUnit, type HabitItem } from "@/features/habits/types";
 import { MemoComposer } from "@/features/memos/memo-composer";
 import type { MemoAttachment, MemoItem } from "@/features/memos/types";
@@ -33,6 +34,7 @@ export function HomeTasksCard({
   todayYmd: string;
 }) {
   const router = useRouter();
+  const { openContextMenu } = useContextMenu();
   const [tasks, setTasks] = useState<TaskItem[]>(initialTasks);
   const [openCount, setOpenCount] = useState(initialOpenCount);
   const [quickTitle, setQuickTitle] = useState("");
@@ -161,7 +163,39 @@ export function HomeTasksCard({
             const busy = Boolean(completingIds[task.id]);
 
             return (
-              <li key={task.id} className="flex items-center justify-between gap-3 py-2.5">
+              <li
+                key={task.id}
+                onContextMenu={(e) => {
+                  openContextMenu(e, {
+                    title: task.title,
+                    items: [
+                      {
+                        type: "item",
+                        label: "标记已完成",
+                        icon: <Check className="text-[var(--apple-green)]" />,
+                        disabled: busy,
+                        onSelect: () => void completeTask(task),
+                      },
+                      {
+                        type: "item",
+                        label: "进入待办规划",
+                        icon: <ArrowUpRight />,
+                        onSelect: () => router.push("/tasks"),
+                      },
+                      {
+                        type: "item",
+                        label: "复制标题",
+                        icon: <Copy />,
+                        onSelect: () => {
+                          void navigator.clipboard.writeText(task.title);
+                          toast.success("已复制待办标题");
+                        },
+                      },
+                    ],
+                  });
+                }}
+                className="flex items-center justify-between gap-3 py-2.5"
+              >
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
                   <button
                     type="button"
@@ -249,6 +283,7 @@ export function HomeMemosCard({
   availableTags: string[];
 }) {
   const router = useRouter();
+  const { openContextMenu } = useContextMenu();
   const [memos, setMemos] = useState<MemoItem[]>(initialMemos);
 
   async function handlePublish(payload: {
@@ -298,7 +333,33 @@ export function HomeMemosCard({
             const extraTags = memo.tags.filter((tag) => !inlineTags.has(tag));
 
             return (
-              <li key={memo.id} className="surface-card p-3.5 transition-colors hover:border-line-strong">
+              <li
+                key={memo.id}
+                onContextMenu={(e) => {
+                  openContextMenu(e, {
+                    title: "闪念笔记",
+                    subtitle: memo.content.replace(/\s+/g, " ").trim().slice(0, 32),
+                    items: [
+                      {
+                        type: "item",
+                        label: "前往闪念流",
+                        icon: <ArrowUpRight />,
+                        onSelect: () => router.push("/memos"),
+                      },
+                      {
+                        type: "item",
+                        label: "复制全文",
+                        icon: <Copy />,
+                        onSelect: () => {
+                          void navigator.clipboard.writeText(memo.content);
+                          toast.success("已复制闪念内容");
+                        },
+                      },
+                    ],
+                  });
+                }}
+                className="surface-card p-3.5 transition-colors hover:border-line-strong"
+              >
                 <div className="flex items-start justify-between gap-2" data-section="memos">
                   <CompactMemoPreview
                     content={memo.content}
@@ -410,6 +471,7 @@ export function HomeHabitsCard({
   todayYmd: string;
 }) {
   const router = useRouter();
+  const { openContextMenu } = useContextMenu();
   const [habits, setHabits] = useState<HabitItem[]>(initialHabits);
   const [busyIds, setBusyIds] = useState<Record<string, boolean>>({});
 
@@ -481,7 +543,34 @@ export function HomeHabitsCard({
                   ? habit.weekCount
                   : habit.todayCount;
             return (
-              <li key={habit.id} className="flex items-center justify-between gap-3 py-2.5">
+              <li
+                key={habit.id}
+                onContextMenu={(e) => {
+                  openContextMenu(e, {
+                    title: habit.title,
+                    items: [
+                      {
+                        type: "item",
+                        label: isMulti
+                          ? "今日打卡 +1"
+                          : habit.todayDone
+                            ? "撤销今日打卡"
+                            : "今日打卡",
+                        icon: habit.todayDone && !isMulti ? <RotateCcw /> : <Check />,
+                        disabled: busy,
+                        onSelect: () => void toggleHabit(habit),
+                      },
+                      {
+                        type: "item",
+                        label: "进入习惯页",
+                        icon: <ArrowUpRight />,
+                        onSelect: () => router.push("/habits"),
+                      },
+                    ],
+                  });
+                }}
+                className="flex items-center justify-between gap-3 py-2.5"
+              >
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
                   <span
                     className="size-2.5 shrink-0 rounded-full"

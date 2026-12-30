@@ -37,9 +37,19 @@ export async function PATCH(
       .limit(1);
     if (!existing) return fail("NOT_FOUND", "项目不存在", 404);
 
+    const nextIsLongTerm =
+      data.isLongTerm !== undefined
+        ? data.isLongTerm
+        : data.dueDate
+          ? false
+          : existing.isLongTerm;
     const startDate = data.startDate !== undefined ? data.startDate : existing.startDate;
-    const dueDate = data.dueDate !== undefined ? data.dueDate : existing.dueDate;
-    if (startDate && dueDate && String(startDate) > String(dueDate)) {
+    const dueDate = nextIsLongTerm
+      ? null
+      : data.dueDate !== undefined
+        ? data.dueDate
+        : existing.dueDate;
+    if (!nextIsLongTerm && startDate && dueDate && String(startDate) > String(dueDate)) {
       return fail("VALIDATION_ERROR", "项目截止日期不能早于开始日期", 422);
     }
 
@@ -61,7 +71,12 @@ export async function PATCH(
         ...(data.status !== undefined ? { status: data.status } : {}),
         ...(data.color !== undefined ? { color: data.color } : {}),
         ...(data.startDate !== undefined ? { startDate: data.startDate } : {}),
-        ...(data.dueDate !== undefined ? { dueDate: data.dueDate } : {}),
+        ...(nextIsLongTerm
+          ? { dueDate: null }
+          : data.dueDate !== undefined
+            ? { dueDate: data.dueDate }
+            : {}),
+        isLongTerm: nextIsLongTerm,
         ...(data.sortOrder !== undefined ? { sortOrder: data.sortOrder } : {}),
         ...(completedAtPatch !== undefined ? { completedAt: completedAtPatch } : {}),
         updatedAt: new Date(),

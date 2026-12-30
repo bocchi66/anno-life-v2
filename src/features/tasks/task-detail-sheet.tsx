@@ -5,12 +5,13 @@ import { Check, Plus, Repeat, Trash2 } from "lucide-react";
 import type { TaskPriority, TaskRecurrenceRule, TaskStatus } from "@/db/schema";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
-import { Input, Textarea } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { cn, todayISO } from "@/lib/utils";
+import { TaskMarkdownEditor } from "./task-markdown-editor";
 import { combineDateAndTimeIso, toHm, type TaskItem } from "./types";
 
 export interface TaskSavePatch {
@@ -352,12 +353,16 @@ export function TaskDetailSheet({
               </div>
 
               <div className="space-y-1.5">
-                <Label>备注（支持 Markdown）</Label>
-                <Textarea
+                <Label>备注（支持 Markdown 与上传图片）</Label>
+                <TaskMarkdownEditor
                   value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  className="min-h-24"
-                  placeholder="补充细节、参考链接或执行步骤…"
+                  onChange={setDescription}
+                  initialMode="edit"
+                  rows={5}
+                  minHeightClass="min-h-[120px]"
+                  entityType="task"
+                  entityId={task.id}
+                  placeholder="补充细节、参考链接或粘贴/拖拽上传图片（支持 Markdown）…"
                 />
               </div>
 

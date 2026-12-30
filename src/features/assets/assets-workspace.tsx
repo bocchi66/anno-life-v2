@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import {
   Archive,
+  Copy,
   Edit3,
   Package,
   Plus,
@@ -15,6 +16,7 @@ import {
 import { toast } from "sonner";
 import type { AssetKind, AssetStatus } from "@/db/schema";
 import { Button } from "@/components/ui/button";
+import { useContextMenu } from "@/components/ui/context-menu";
 import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -69,6 +71,7 @@ export function AssetsWorkspace({
   initialSummary: AssetsSummaryData;
   initialConfigBundle?: AssetConfigBundle;
 }) {
+  const { openContextMenu } = useContextMenu();
   const [items, setItems] = useState<AssetItem[]>(initialItems);
   const [summary, setSummary] = useState<AssetsSummaryData>(initialSummary);
   const [configBundle, setConfigBundle] = useState<AssetConfigBundle>(initialConfigBundle);
@@ -259,6 +262,21 @@ export function AssetsWorkspace({
       toast.error(error instanceof Error ? error.message : "保存物品失败");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function quickUpdateAssetStatus(item: AssetItem, nextStatus: AssetStatus) {
+    if (item.status === nextStatus) return;
+    try {
+      await apiFetch(`/api/assets/${item.id}`, {
+        method: "PATCH",
+        ...jsonBody({ status: nextStatus }),
+      });
+      await refreshAssets(false);
+      const label = resolveAssetStatusOption(nextStatus, config).label;
+      toast.success(`「${item.name}」已设为${label}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "更新物品状态失败");
     }
   }
 
@@ -578,6 +596,53 @@ export function AssetsWorkspace({
             return (
               <article
                 key={item.id}
+                onContextMenu={(e) => {
+                  openContextMenu(e, {
+                    title: item.name,
+                    subtitle: `${kindLabel} · 日均 ${formatYuan(item.dailyCostCents)}`,
+                    items: [
+                      {
+                        type: "item",
+                        label: "编辑物品",
+                        icon: <Edit3 />,
+                        onSelect: () => openEdit(item),
+                      },
+                      {
+                        type: "pills",
+                        label: "状态切换",
+                        options: config.statuses.slice(0, 5).map((st) => ({
+                          value: st.value,
+                          label: st.label,
+                          active: item.status === st.value,
+                          onSelect: () => void quickUpdateAssetStatus(item, st.value),
+                        })),
+                      },
+                      {
+                        type: "item",
+                        label: "登记退役 / 卖出",
+                        icon: <Archive />,
+                        onSelect: () => openEdit(item, true),
+                      },
+                      {
+                        type: "item",
+                        label: "复制名称",
+                        icon: <Copy />,
+                        onSelect: () => {
+                          void navigator.clipboard.writeText(item.name);
+                          toast.success("已复制物品名称");
+                        },
+                      },
+                      { type: "separator" },
+                      {
+                        type: "item",
+                        label: "删除物品",
+                        icon: <Trash2 />,
+                        danger: true,
+                        onSelect: () => setDeleting(item),
+                      },
+                    ],
+                  });
+                }}
                 className="surface-card flex flex-col justify-between rounded-2xl p-4 transition-colors hover:border-line-strong"
               >
                 <div>

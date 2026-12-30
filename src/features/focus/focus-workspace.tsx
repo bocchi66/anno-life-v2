@@ -24,6 +24,7 @@ import {
 import { toast } from "sonner";
 import type { FocusSessionStatus } from "@/db/schema";
 import { Button } from "@/components/ui/button";
+import { useContextMenu } from "@/components/ui/context-menu";
 import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -102,6 +103,7 @@ export function FocusWorkspace({
   tasks: TaskOption[];
   projects: ProjectOption[];
 }) {
+  const { openContextMenu } = useContextMenu();
   const [sessions, setSessions] = useState<FocusSessionItem[]>(initialSessions);
   const [rewards, setRewards] = useState<ShopRewardItem[]>(initialRewards);
   const [ledger, setLedger] = useState<CoinLedgerItem[]>(initialLedger);
@@ -864,6 +866,47 @@ export function FocusWorkspace({
                 return (
                   <article
                     key={rw.id}
+                    onContextMenu={(e) => {
+                      openContextMenu(e, {
+                        title: rw.title,
+                        subtitle: `${rw.costCoins} 金币`,
+                        items: [
+                          {
+                            type: "item",
+                            label: canRedeem
+                              ? "立即兑换"
+                              : soldOut
+                                ? "已兑完（缺货）"
+                                : rw.archived
+                                  ? "已下架"
+                                  : "金币不足",
+                            icon: <Gift />,
+                            disabled: !canRedeem,
+                            onSelect: () => setRedeemingReward(rw),
+                          },
+                          {
+                            type: "item",
+                            label: "编辑奖励",
+                            icon: <Edit3 />,
+                            onSelect: () => openEditReward(rw),
+                          },
+                          {
+                            type: "item",
+                            label: rw.archived ? "重新上架" : "下架归档",
+                            icon: rw.archived ? <RotateCcw /> : <Archive />,
+                            onSelect: () => void toggleArchiveReward(rw),
+                          },
+                          { type: "separator" },
+                          {
+                            type: "item",
+                            label: "删除奖励",
+                            icon: <Trash2 />,
+                            danger: true,
+                            onSelect: () => setDeletingReward(rw),
+                          },
+                        ],
+                      });
+                    }}
                     className={cn(
                       "surface-card flex flex-col justify-between rounded-2xl p-4",
                       rw.archived && "opacity-65",

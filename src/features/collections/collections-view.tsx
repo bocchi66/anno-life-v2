@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FolderPlus, Loader2, Plus, Search, Trash2, X } from "lucide-react";
+import { ArrowUpRight, FolderPlus, Loader2, Plus, Search, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Cover } from "@/components/media/cover";
 import { imageSrc } from "@/lib/images";
 import { EntryCard } from "@/components/media/entry-card";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
+import { useContextMenu } from "@/components/ui/context-menu";
+import { ConfirmDialog, Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { Input, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { EmptyState } from "@/components/ui/skeleton";
@@ -29,10 +30,13 @@ interface CollectionSummary {
 
 export function CollectionsView({ collections }: { collections: CollectionSummary[] }) {
   const router = useRouter();
+  const { openContextMenu } = useContextMenu();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
+  const [deletingCollection, setDeletingCollection] = useState<CollectionSummary | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   async function create() {
     setBusy(true);
@@ -54,12 +58,16 @@ export function CollectionsView({ collections }: { collections: CollectionSummar
   }
 
   async function remove(id: string) {
+    setDeleteBusy(true);
     try {
       await apiFetch(`/api/collections/${id}`, { method: "DELETE" });
       toast.success("片单已删除");
+      setDeletingCollection(null);
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "删除失败");
+    } finally {
+      setDeleteBusy(false);
     }
   }
 
@@ -115,6 +123,28 @@ export function CollectionsView({ collections }: { collections: CollectionSummar
           {collections.map((collection) => (
             <div
               key={collection.id}
+              onContextMenu={(e) => {
+                openContextMenu(e, {
+                  title: collection.name,
+                  subtitle: `${collection.count} 个条目`,
+                  items: [
+                    {
+                      type: "item",
+                      label: "打开片单",
+                      icon: <ArrowUpRight />,
+                      onSelect: () => router.push(`/archive/collections/${collection.id}`),
+                    },
+                    { type: "separator" },
+                    {
+                      type: "item",
+                      label: "删除片单",
+                      icon: <Trash2 />,
+                      danger: true,
+                      onSelect: () => setDeletingCollection(collection),
+                    },
+                  ],
+                });
+              }}
               className="group relative overflow-hidden rounded-2xl border border-line bg-surface/40 transition-colors hover:border-line-strong"
             >
               <Link href={`/archive/collections/${collection.id}`} className="block">
@@ -156,7 +186,7 @@ export function CollectionsView({ collections }: { collections: CollectionSummar
                 </div>
               </Link>
               <button
-                onClick={() => remove(collection.id)}
+                onClick={() => setDeletingCollection(collection)}
                 className="absolute right-4 top-4 rounded p-1 text-muted/0 transition-colors group-hover:text-muted/60 hover:!text-rose-400"
                 aria-label="删除片单"
               >
@@ -166,6 +196,17 @@ export function CollectionsView({ collections }: { collections: CollectionSummar
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(deletingCollection)}
+        onOpenChange={(next) => {
+          if (!next && !deleteBusy) setDeletingCollection(null);
+        }}
+        title={deletingCollection ? `确认删除片单「${deletingCollection.name}」？` : "确认删除片单？"}
+        description="仅删除片单集合本身，不会删除片单内的作品档案。"
+        loading={deleteBusy}
+        onConfirm={() => deletingCollection && void remove(deletingCollection.id)}
+      />
     </div>
   );
 }
@@ -324,7 +365,10 @@ export function CollectionDetail({
         <div className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
           {entries.map((entry) => (
             <div key={entry.entry.id} className="group relative">
-              <EntryCard entry={entry} />
+              <EntryCard
+                entry={entry}
+                onRemoveFromCollection={() => void remove(entry.entry.id)}
+              />
               <button
                 onClick={() => remove(entry.entry.id)}
                 disabled={busy === entry.entry.id}

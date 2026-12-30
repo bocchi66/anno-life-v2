@@ -14,6 +14,7 @@ import {
 import { toast } from "sonner";
 import type { WorkoutExerciseEntry } from "@/db/schema";
 import { Button } from "@/components/ui/button";
+import { useContextMenu } from "@/components/ui/context-menu";
 import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -81,6 +82,7 @@ export function HealthWorkspace({
   initialWorkouts: WorkoutLogItem[];
   initialSummary: WellnessSummaryData;
 }) {
+  const { openContextMenu } = useContextMenu();
   const [activeTab, setActiveTab] = useState<"metrics" | "workouts" | "exercises">("metrics");
   const [metrics, setMetrics] = useState<BodyMetricItem[]>(initialMetrics);
   const [exercises, setExercises] = useState<ExerciseLibraryItem[]>(initialExercises);
@@ -251,6 +253,17 @@ export function HealthWorkspace({
     setWorkoutCalories("");
     setWorkoutNote("");
     setDraftExercises([emptyDraftRow()]);
+    setWorkoutDialogOpen(true);
+  }
+
+  function openNewWorkoutFromExercise(ex: ExerciseLibraryItem) {
+    setEditingWorkout(null);
+    setWorkoutDate(todayYmd);
+    setWorkoutTitle(ex.name);
+    setWorkoutDuration("30");
+    setWorkoutCalories("");
+    setWorkoutNote("");
+    setDraftExercises([{ ...emptyDraftRow(), exerciseId: ex.id, name: ex.name }]);
     setWorkoutDialogOpen(true);
   }
 
@@ -767,6 +780,28 @@ export function HealthWorkspace({
               {workouts.map((w) => (
                 <article
                   key={w.id}
+                  onContextMenu={(e) => {
+                    openContextMenu(e, {
+                      title: w.title,
+                      subtitle: `${w.workoutDate} · ${w.durationMin} 分钟`,
+                      items: [
+                        {
+                          type: "item",
+                          label: "编辑记录",
+                          icon: <Edit3 />,
+                          onSelect: () => openEditWorkout(w),
+                        },
+                        { type: "separator" },
+                        {
+                          type: "item",
+                          label: "删除记录",
+                          icon: <Trash2 />,
+                          danger: true,
+                          onSelect: () => setDeletingWorkout(w),
+                        },
+                      ],
+                    });
+                  }}
                   className="surface-card flex flex-col justify-between rounded-2xl p-4"
                 >
                   <div>
@@ -877,6 +912,28 @@ export function HealthWorkspace({
               {filteredExercises.map((ex) => (
                 <article
                   key={ex.id}
+                  onContextMenu={(e) => {
+                    openContextMenu(e, {
+                      title: ex.name,
+                      subtitle: `${ex.category} · 默认单位 ${ex.defaultUnit}`,
+                      items: [
+                        {
+                          type: "item",
+                          label: "用此动作记一次训练",
+                          icon: <Plus />,
+                          onSelect: () => openNewWorkoutFromExercise(ex),
+                        },
+                        { type: "separator" },
+                        {
+                          type: "item",
+                          label: "删除动作",
+                          icon: <Trash2 />,
+                          danger: true,
+                          onSelect: () => setDeletingExercise(ex),
+                        },
+                      ],
+                    });
+                  }}
                   className="surface-card flex flex-col justify-between rounded-2xl p-4"
                 >
                   <div>

@@ -1,94 +1,174 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import {
-  Check,
+  ChevronDown,
   Columns2,
+  Copy,
   Download,
   Eye,
   FileText,
-  FolderCog,
-  ImagePlus,
-  Pencil,
+  Folder as FolderIcon,
+  Hash,
+  ListTree,
   PenLine,
   Pin,
   PinOff,
   Plus,
+  Save,
   Search,
+  Sparkles,
   StickyNote,
   Trash2,
-  X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { apiFetch, jsonBody } from "@/lib/client-api";
-import {
-  DEFAULT_DOC_CATEGORIES,
-  FALLBACK_DOC_CATEGORY,
-  normalizeDocCategoryName,
-  resolveFallbackDocCategory,
-} from "@/lib/doc-categories";
+import { MarkdownContent } from "@/components/markdown-content";
 import { Button } from "@/components/ui/button";
 import {
   ConfirmDialog,
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
-  DialogHeader,
-  DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { cn, formatRelative } from "@/lib/utils";
-import { serializeDocument, uploadImageFile, type DocumentItem } from "./types";
+import { apiFetch, jsonBody } from "@/lib/client-api";
+import {
+  DOC_SLASH_COMMANDS,
+  DOC_TEMPLATES,
+  applyMarkdownCommand,
+  computeDocumentStats,
+  extractMarkdownHeadings,
+  handleSmartEnter,
+  handleSmartTab,
+  type DocFormatCommand,
+  type DocSlashCommandItem,
+  type DocTemplateItem,
+  type MarkdownHeading,
+} from "@/lib/doc-editor";
+import {
+  ROOT_DOC_CATEGORY,
+  buildFolderPathMap,
+  buildFolderSelectOptions,
+  computeFolderDeleteImpact,
+  getDescendantFolderIds,
+  getFolderAncestorIds,
+  normalizeFolderName,
+} from "@/lib/doc-folders";
+import {
+  extractImageFilesFromDataTransfer,
+  insertMarkdownImagesAtCursor,
+  uploadMarkdownImages,
+} from "@/lib/markdown-images";
+import { cn } from "@/lib/utils";
+import { DocEditorToolbar } from "./doc-editor-toolbar";
+import { DocFolderTree, type DocSortMode } from "./doc-folder-tree";
+import { DocTagInput } from "./doc-tag-input";
+import {
+  serializeDocument,
+  serializeDocumentFolder,
+  type DocumentFolderItem,
+  type DocumentItem,
+} from "./types";
 
 type EditorMode = "edit" | "split" | "preview";
 
+const SLASH_CMD_RE = /(?:^|\s)\/([a-zA-Z0-9\u4e00-\u9fff_-]{0,16})$/;
+const EXPANDED_STORAGE_KEY = "anon.docs.expandedFolders";
+const ROOT_SELECT_VALUE = "__root__";
+
+type FolderDialogState =
+  | { mode: "create"; parentId: string | null }
+  | { mode: "rename"; folder: DocumentFolderItem }
+  | null;
+
+type MoveDialogState =
+  | { kind: "doc"; doc: DocumentItem }
+  | { kind: "folder"; folder: DocumentFolderItem }
+  | null;
+
 export function DocsWorkspace({
   initialDocs,
+  initialFolders = [],
   initialDocId,
-  initialCategories = [...DEFAULT_DOC_CATEGORIES],
 }: {
   initialDocs: DocumentItem[];
+  initialFolders?: DocumentFolderItem[];
   initialDocId?: string;
-  initialCategories?: string[];
 }) {
   const router = useRouter();
   const [docs, setDocs] = useState<DocumentItem[]>(initialDocs);
-  const [categories, setCategories] = useState<string[]>(initialCategories);
+  const [folders, setFolders] = useState<DocumentFolderItem[]>(initialFolders);
   const [activeId, setActiveId] = useState<string | null>(
-    () => (initialDocId && initialDocs.some((d) => d.id === initialDocId) ? initialDocId : initialDocs[0]?.id ?? null),
+    () =>
+      initialDocId && initialDocs.some((d) => d.id === initialDocId)
+        ? initialDocId
+        : (initialDocs[0]?.id ?? null),
   );
-  const [categoryFilter, setCategoryFilter] = useState("");
+
+  const activeDoc = useMemo(
+    () => docs.find((d) => d.id === activeId) ?? null,
+    [docs, activeId],
+  );
+
+  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(
+    () => activeDoc?.folderId ?? null,
+  );
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => {
+    if (!activeDoc?.folderId) return new Set();
+    return new Set([
+      ...getFolderAncestorIds(activeDoc.folderId, initialFolders),
+      activeDoc.folderId,
+    ]);
+  });
+  const expandedHydratedRef = useRef(false);
+
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [query, setQuery] = useState("");
+  const [sortBy, setSortBy] = useState<DocSortMode>("updated");
   const [mode, setMode] = useState<EditorMode>("split");
+  const [focusMode, setFocusMode] = useState(false);
+  const [outlineOpen, setOutlineOpen] = useState(true);
 
-  const [manageCatOpen, setManageCatOpen] = useState(false);
-  const [newCatName, setNewCatName] = useState("");
-  const [catBusy, setCatBusy] = useState(false);
-  const [renamingCat, setRenamingCat] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState("");
-  const [confirmDeleteCat, setConfirmDeleteCat] = useState<string | null>(null);
+  const [folderDialog, setFolderDialog] = useState<FolderDialogState>(null);
+  const [folderNameDraft, setFolderNameDraft] = useState("");
+  const [folderBusy, setFolderBusy] = useState(false);
 
-  const activeDoc = useMemo(() => docs.find((d) => d.id === activeId) ?? null, [docs, activeId]);
+  const [renameDocTarget, setRenameDocTarget] = useState<DocumentItem | null>(null);
+  const [renameDocDraft, setRenameDocDraft] = useState("");
+
+  const [moveDialog, setMoveDialog] = useState<MoveDialogState>(null);
+  const [moveTargetValue, setMoveTargetValue] = useState<string>(ROOT_SELECT_VALUE);
+
+  const [deleteFolderTarget, setDeleteFolderTarget] = useState<DocumentFolderItem | null>(null);
+  const [deleteFolderCascade, setDeleteFolderCascade] = useState(false);
+
+  const [deleteDocTarget, setDeleteDocTarget] = useState<DocumentItem | null>(null);
+  const [deletingDoc, setDeletingDoc] = useState(false);
 
   const [title, setTitle] = useState(activeDoc?.title ?? "");
-  const [category, setCategory] = useState(
-    activeDoc?.category ?? initialCategories[0] ?? FALLBACK_DOC_CATEGORY,
-  );
   const [content, setContent] = useState(activeDoc?.content ?? "");
-  const [tagsText, setTagsText] = useState(activeDoc?.tags.join(", ") ?? "");
+  const [tags, setTags] = useState<string[]>(activeDoc?.tags ?? []);
   const [saveState, setSaveState] = useState<"idle" | "dirty" | "saving" | "saved">("idle");
   const [creating, setCreating] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [docDragOver, setDocDragOver] = useState(false);
+
+  const [cursorPos, setCursorPos] = useState(0);
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [slashDismissedPos, setSlashDismissedPos] = useState<number | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const hydratedDocId = useRef<string | null>(activeDoc?.id ?? null);
   const activeIdRef = useRef<string | null>(activeId);
   const editSeqRef = useRef<number>(0);
@@ -96,35 +176,76 @@ export function DocsWorkspace({
   const draftRef = useRef({
     docId: activeDoc?.id ?? null,
     title: activeDoc?.title ?? "",
-    category: activeDoc?.category ?? "知识笔记",
     content: activeDoc?.content ?? "",
-    tagsText: activeDoc?.tags.join(", ") ?? "",
+    tags: activeDoc?.tags ?? ([] as string[]),
     dirty: false,
   });
 
   activeIdRef.current = activeId;
 
-  function parseTagsList(rawTags: string): string[] {
-    return [
-      ...new Set(
-        rawTags
-          .split(/[,，\s]+/)
-          .map((t) => t.replace(/^#/, "").trim())
-          .filter(Boolean),
-      ),
-    ];
-  }
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(EXPANDED_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) {
+          const validIds = new Set(folders.map((f) => f.id));
+          setExpandedIds((prev) => {
+            const next = new Set(prev);
+            for (const item of parsed) {
+              if (typeof item === "string" && validIds.has(item)) {
+                next.add(item);
+              }
+            }
+            return next;
+          });
+        }
+      }
+    } catch {
+      // ignore storage errors
+    } finally {
+      expandedHydratedRef.current = true;
+    }
+    // Run once on mount to hydrate saved folder expansion state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  function markDraftDirty(patch: Partial<{ title: string; category: string; content: string; tagsText: string }>) {
-    editSeqRef.current += 1;
-    draftRef.current = {
-      ...draftRef.current,
-      ...patch,
-      docId: activeIdRef.current,
-      dirty: true,
-    };
-    setSaveState("dirty");
-  }
+  useEffect(() => {
+    if (!expandedHydratedRef.current) return;
+    try {
+      window.localStorage.setItem(EXPANDED_STORAGE_KEY, JSON.stringify([...expandedIds]));
+    } catch {
+      // ignore storage errors
+    }
+  }, [expandedIds]);
+
+  const expandAncestorsForFolder = useCallback(
+    (folderId: string | null | undefined, includeSelf = true, folderList = folders) => {
+      if (!folderId) return;
+      const ancestors = getFolderAncestorIds(folderId, folderList);
+      setExpandedIds((prev) => {
+        const next = new Set(prev);
+        for (const ancId of ancestors) next.add(ancId);
+        if (includeSelf) next.add(folderId);
+        return next;
+      });
+    },
+    [folders],
+  );
+
+  const markDraftDirty = useCallback(
+    (patch: Partial<{ title: string; content: string; tags: string[] }>) => {
+      editSeqRef.current += 1;
+      draftRef.current = {
+        ...draftRef.current,
+        ...patch,
+        docId: activeIdRef.current,
+        dirty: true,
+      };
+      setSaveState("dirty");
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!activeDoc) {
@@ -132,9 +253,8 @@ export function DocsWorkspace({
       draftRef.current = {
         docId: null,
         title: "",
-        category: "知识笔记",
         content: "",
-        tagsText: "",
+        tags: [],
         dirty: false,
       };
       return;
@@ -142,127 +262,210 @@ export function DocsWorkspace({
     if (hydratedDocId.current === activeDoc.id) return;
     hydratedDocId.current = activeDoc.id;
     editSeqRef.current += 1;
-    const nextTagsText = activeDoc.tags.join(", ");
     setTitle(activeDoc.title);
-    setCategory(activeDoc.category);
     setContent(activeDoc.content);
-    setTagsText(nextTagsText);
+    setTags(activeDoc.tags);
+    setCursorPos(0);
+    setSlashDismissedPos(null);
     draftRef.current = {
       docId: activeDoc.id,
       title: activeDoc.title,
-      category: activeDoc.category,
       content: activeDoc.content,
-      tagsText: nextTagsText,
+      tags: activeDoc.tags,
       dirty: false,
     };
     setSaveState("idle");
-  }, [activeDoc]);
 
-  const allCategories = useMemo(() => {
-    const set = new Set<string>(categories);
-    for (const doc of docs) {
-      if (doc.category) set.add(doc.category);
+    if (activeDoc.folderId) {
+      setSelectedFolderId(activeDoc.folderId);
+      expandAncestorsForFolder(activeDoc.folderId, true);
     }
-    return [...set];
-  }, [categories, docs]);
+  }, [activeDoc, expandAncestorsForFolder]);
 
-  const categoryCounts = useMemo(() => {
-    const map = new Map<string, number>();
+  const folderPathMap = useMemo(() => buildFolderPathMap(folders), [folders]);
+
+  const folderSelectOptions = useMemo(
+    () =>
+      buildFolderSelectOptions(folders).map((opt) => ({
+        value: opt.value || ROOT_SELECT_VALUE,
+        label: opt.label,
+        icon: <FolderIcon className="size-3.5 text-[var(--section)]" />,
+      })),
+    [folders],
+  );
+
+  const moveTargetOptions = useMemo(() => {
+    if (!moveDialog) return folderSelectOptions;
+    if (moveDialog.kind === "doc") return folderSelectOptions;
+    const blocked = getDescendantFolderIds(moveDialog.folder.id, folders);
+    return folderSelectOptions.filter(
+      (opt) => opt.value === ROOT_SELECT_VALUE || !blocked.has(opt.value),
+    );
+  }, [folderSelectOptions, folders, moveDialog]);
+
+  const allTagCounts = useMemo(() => {
+    const counts = new Map<string, number>();
     for (const doc of docs) {
-      map.set(doc.category, (map.get(doc.category) ?? 0) + 1);
+      for (const t of doc.tags) {
+        counts.set(t, (counts.get(t) ?? 0) + 1);
+      }
     }
-    return map;
+    return [...counts.entries()]
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, "zh-CN"));
   }, [docs]);
 
-  const deleteFallbackPreview = useMemo(() => {
-    if (!confirmDeleteCat) return FALLBACK_DOC_CATEGORY;
-    const remaining = allCategories.filter((c) => c !== confirmDeleteCat);
-    return resolveFallbackDocCategory(remaining);
-  }, [allCategories, confirmDeleteCat]);
+  const isFiltering = Boolean(query.trim()) || selectedTags.length > 0;
 
   const filteredDocs = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return docs.filter((d) => {
-      if (categoryFilter && d.category !== categoryFilter) return false;
+    const list = docs.filter((d) => {
+      if (selectedTags.length > 0 && !selectedTags.every((t) => d.tags.includes(t))) {
+        return false;
+      }
       if (!q) return true;
-      return d.title.toLowerCase().includes(q) || d.content.toLowerCase().includes(q);
+      const folderPath = (d.folderId ? folderPathMap.get(d.folderId) : ROOT_DOC_CATEGORY) ?? "";
+      return (
+        d.title.toLowerCase().includes(q) ||
+        d.content.toLowerCase().includes(q) ||
+        folderPath.toLowerCase().includes(q) ||
+        d.tags.some((t) => t.toLowerCase().includes(q))
+      );
     });
-  }, [categoryFilter, docs, query]);
 
-  async function saveCurrent(
-    docId: string,
-    payload: { title: string; category: string; content: string; tags: string[] },
-    capturedSeq: number,
-  ) {
-    if (!payload.title.trim()) return;
-    if (activeIdRef.current === docId) {
-      setSaveState("saving");
-    }
-    try {
-      const updatedRaw = await apiFetch<Parameters<typeof serializeDocument>[0]>(`/api/documents/${docId}`, {
-        method: "PATCH",
-        ...jsonBody(payload),
-      });
-      const updated = serializeDocument(updatedRaw);
-      setDocs((prev) => prev.map((d) => (d.id === docId ? updated : d)));
-      if (activeIdRef.current === docId && editSeqRef.current === capturedSeq) {
-        draftRef.current.dirty = false;
-        setSaveState("saved");
+    return [...list].sort((a, b) => {
+      const pinDiff = Number(b.pinned) - Number(a.pinned);
+      if (pinDiff !== 0) return pinDiff;
+      if (sortBy === "title") return a.title.localeCompare(b.title, "zh-CN");
+      if (sortBy === "created") {
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
       }
-    } catch (error) {
-      if (activeIdRef.current === docId && editSeqRef.current === capturedSeq) {
-        setSaveState("dirty");
-      }
-      toast.error(error instanceof Error ? error.message : "自动保存失败");
-    }
-  }
+      return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+    });
+  }, [docs, folderPathMap, query, selectedTags, sortBy]);
 
-  function flushPendingDraft() {
-    if (saveTimerRef.current) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    const snap = draftRef.current;
-    if (!snap.dirty || !snap.docId) return;
-    const seq = editSeqRef.current;
-    snap.dirty = false;
-    void saveCurrent(
-      snap.docId,
-      {
-        title: snap.title.trim() || "未命名文档",
-        category: snap.category,
-        content: snap.content,
-        tags: parseTagsList(snap.tagsText),
-      },
-      seq,
+  const headings = useMemo(() => extractMarkdownHeadings(content), [content]);
+  const docStats = useMemo(() => computeDocumentStats(content), [content]);
+
+  const slashMatch = useMemo(() => {
+    if (mode === "preview") return null;
+    const beforeCursor = content.slice(0, Math.min(cursorPos, content.length));
+    const match = SLASH_CMD_RE.exec(beforeCursor);
+    if (!match) return null;
+    const queryStr = match[1] ?? "";
+    const end = beforeCursor.length;
+    const start = end - queryStr.length - 1;
+    if (slashDismissedPos === start) return null;
+    return { start, end, query: queryStr.toLowerCase() };
+  }, [content, cursorPos, mode, slashDismissedPos]);
+
+  const slashCommands = useMemo(() => {
+    if (!slashMatch) return [];
+    const q = slashMatch.query;
+    if (!q) return [...DOC_SLASH_COMMANDS];
+    return DOC_SLASH_COMMANDS.filter(
+      (cmd) =>
+        cmd.label.toLowerCase().includes(q) ||
+        cmd.desc.toLowerCase().includes(q) ||
+        cmd.keywords.some((kw) => kw.includes(q)),
     );
-  }
+  }, [slashMatch]);
+
+  useEffect(() => {
+    setSlashIndex(0);
+  }, [slashMatch?.start, slashMatch?.query]);
+
+  const deleteFolderImpact = useMemo(() => {
+    if (!deleteFolderTarget) return { subfolderCount: 0, docCount: 0 };
+    return computeFolderDeleteImpact(deleteFolderTarget.id, folders, docs);
+  }, [deleteFolderTarget, docs, folders]);
+
+  const saveCurrent = useCallback(
+    async (
+      docId: string,
+      payload: { title: string; content: string; tags: string[] },
+      capturedSeq: number,
+      notify = false,
+    ) => {
+      if (!payload.title.trim()) return;
+      if (activeIdRef.current === docId) {
+        setSaveState("saving");
+      }
+      try {
+        const updatedRaw = await apiFetch<Parameters<typeof serializeDocument>[0]>(
+          `/api/documents/${docId}`,
+          {
+            method: "PATCH",
+            ...jsonBody(payload),
+          },
+        );
+        const updated = serializeDocument(updatedRaw);
+        setDocs((prev) => prev.map((d) => (d.id === docId ? updated : d)));
+        if (activeIdRef.current === docId && editSeqRef.current === capturedSeq) {
+          draftRef.current.dirty = false;
+          setSaveState("saved");
+          if (notify) toast.success("文档已保存");
+        }
+      } catch (error) {
+        if (activeIdRef.current === docId && editSeqRef.current === capturedSeq) {
+          setSaveState("dirty");
+        }
+        toast.error(error instanceof Error ? error.message : "自动保存失败");
+      }
+    },
+    [],
+  );
+
+  const flushPendingDraft = useCallback(
+    (notify = false) => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      const snap = draftRef.current;
+      if (!snap.dirty || !snap.docId) {
+        if (notify && snap.docId) toast.success("当前已是最新状态");
+        return;
+      }
+      const seq = editSeqRef.current;
+      snap.dirty = false;
+      void saveCurrent(
+        snap.docId,
+        {
+          title: snap.title.trim() || "未命名文档",
+          content: snap.content,
+          tags: snap.tags,
+        },
+        seq,
+        notify,
+      );
+    },
+    [saveCurrent],
+  );
 
   useEffect(() => {
     if (!activeDoc || saveState !== "dirty") return;
     const docId = activeDoc.id;
     const seq = editSeqRef.current;
-    const parsedTags = parseTagsList(tagsText);
     saveTimerRef.current = setTimeout(() => {
       saveTimerRef.current = null;
       void saveCurrent(
         docId,
         {
           title: title.trim() || "未命名文档",
-          category,
           content,
-          tags: parsedTags,
+          tags,
         },
         seq,
       );
-    }, 1000);
+    }, 900);
     return () => {
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
       }
     };
-  }, [activeDoc, category, content, saveState, tagsText, title]);
+  }, [activeDoc, content, saveCurrent, saveState, tags, title]);
 
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -275,29 +478,44 @@ export function DocsWorkspace({
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, []);
 
-  async function createDoc() {
+  function selectDoc(docId: string) {
+    if (docId === activeId) return;
+    flushPendingDraft();
+    setActiveId(docId);
+    router.replace(`/memos/docs/${docId}`, { scroll: false });
+  }
+
+  async function createDoc(template?: DocTemplateItem, explicitFolderId?: string | null) {
     flushPendingDraft();
     setCreating(true);
     try {
-      const defaultCategory =
-        categoryFilter ||
-        (allCategories.includes(FALLBACK_DOC_CATEGORY)
-          ? FALLBACK_DOC_CATEGORY
-          : allCategories[0] ?? FALLBACK_DOC_CATEGORY);
+      const tpl = template ?? DOC_TEMPLATES[0]!;
+      const rawFolderId =
+        explicitFolderId !== undefined ? explicitFolderId : selectedFolderId;
+      const validFolderId =
+        rawFolderId && folders.some((f) => f.id === rawFolderId) ? rawFolderId : null;
+
       const createdRaw = await apiFetch<Parameters<typeof serializeDocument>[0]>("/api/documents", {
         method: "POST",
         ...jsonBody({
-          title: "新建长文档",
-          category: defaultCategory,
-          content: "# 新建长文档\n\n开始撰写…",
+          title: tpl.defaultTitle,
+          folderId: validFolderId,
+          content: tpl.content,
+          tags: selectedTags,
         }),
       });
       const created = serializeDocument(createdRaw);
       setDocs((prev) => [created, ...prev]);
       hydratedDocId.current = null;
       setActiveId(created.id);
+      if (created.folderId) {
+        setSelectedFolderId(created.folderId);
+        expandAncestorsForFolder(created.folderId, true);
+      } else {
+        setSelectedFolderId(null);
+      }
       router.replace(`/memos/docs/${created.id}`, { scroll: false });
-      toast.success("已新建文档");
+      toast.success(tpl.id === "blank" ? "已新建文档" : `已按「${tpl.label}」新建文档`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "创建失败");
     } finally {
@@ -305,171 +523,447 @@ export function DocsWorkspace({
     }
   }
 
-  async function togglePin() {
-    if (!activeDoc) return;
-    const updatedRaw = await apiFetch<Parameters<typeof serializeDocument>[0]>(`/api/documents/${activeDoc.id}`, {
-      method: "PATCH",
-      ...jsonBody({ pinned: !activeDoc.pinned }),
-    });
-    const updated = serializeDocument(updatedRaw);
-    setDocs((prev) => prev.map((d) => (d.id === activeDoc.id ? updated : d)));
+  async function togglePin(targetDoc?: DocumentItem) {
+    const doc = targetDoc ?? activeDoc;
+    if (!doc) return;
+    try {
+      const updatedRaw = await apiFetch<Parameters<typeof serializeDocument>[0]>(
+        `/api/documents/${doc.id}`,
+        {
+          method: "PATCH",
+          ...jsonBody({ pinned: !doc.pinned }),
+        },
+      );
+      const updated = serializeDocument(updatedRaw);
+      setDocs((prev) => prev.map((d) => (d.id === doc.id ? updated : d)));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "操作失败");
+    }
   }
 
-  async function deleteDoc() {
-    if (!activeDoc) return;
-    setDeleting(true);
+  async function executeDeleteDoc(doc: DocumentItem) {
+    setDeletingDoc(true);
     try {
-      await apiFetch(`/api/documents/${activeDoc.id}`, { method: "DELETE" });
-      const remaining = docs.filter((d) => d.id !== activeDoc.id);
+      await apiFetch(`/api/documents/${doc.id}`, { method: "DELETE" });
+      const remaining = docs.filter((d) => d.id !== doc.id);
       setDocs(remaining);
-      hydratedDocId.current = null;
-      const next = remaining[0]?.id ?? null;
-      setActiveId(next);
-      setConfirmDelete(false);
-      router.replace(next ? `/memos/docs/${next}` : "/memos/docs", { scroll: false });
+      if (doc.id === activeId) {
+        if (saveTimerRef.current) {
+          clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+        }
+        draftRef.current.dirty = false;
+        hydratedDocId.current = null;
+        const next = remaining[0]?.id ?? null;
+        setActiveId(next);
+        router.replace(next ? `/memos/docs/${next}` : "/memos/docs", { scroll: false });
+      }
+      setDeleteDocTarget(null);
       toast.success("文档已删除");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "删除失败");
     } finally {
-      setDeleting(false);
+      setDeletingDoc(false);
     }
   }
 
-  function exportMarkdown() {
-    if (!activeDoc) return;
-    const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
+  function exportMarkdown(targetDoc?: DocumentItem) {
+    const doc = targetDoc ?? activeDoc;
+    if (!doc) return;
+    const bodyText = doc.id === activeDoc?.id ? content : doc.content;
+    const docTitle = doc.id === activeDoc?.id ? title : doc.title;
+    const blob = new Blob([bodyText], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${(title || "document").replace(/[\\/:*?"<>|]/g, "_")}.md`;
+    a.download = `${(docTitle || "document").replace(/[\\/:*?"<>|]/g, "_")}.md`;
     a.click();
     URL.revokeObjectURL(url);
   }
 
-  async function insertUploadedImage(file: File) {
-    if (!activeDoc) return;
+  async function moveDocToFolder(docId: string, targetFolderId: string | null) {
     try {
-      const att = await uploadImageFile(file, "document", activeDoc.id);
-      const nextContent = `${content}${content && !content.endsWith("\n") ? "\n" : ""}![${att.filename}](${att.url})\n`;
-      setContent(nextContent);
-      markDraftDirty({ content: nextContent });
-      toast.success("图片已插入文档");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "图片上传失败");
-    }
-  }
-
-  async function handleAddCategory(event: React.FormEvent) {
-    event.preventDefault();
-    const trimmed = normalizeDocCategoryName(newCatName);
-    if (!trimmed) return;
-    if (allCategories.includes(trimmed)) {
-      toast.info(`分类「${trimmed}」已存在`);
-      setNewCatName("");
-      return;
-    }
-    setCatBusy(true);
-    try {
-      const res = await apiFetch<{ categories: string[]; added: string }>(
-        "/api/documents/categories",
+      const updatedRaw = await apiFetch<Parameters<typeof serializeDocument>[0]>(
+        `/api/documents/${docId}`,
         {
-          method: "POST",
-          ...jsonBody({ name: trimmed }),
+          method: "PATCH",
+          ...jsonBody({ folderId: targetFolderId }),
         },
       );
-      setCategories(res.categories);
-      setNewCatName("");
-      toast.success(`已添加分类「${res.added}」`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "添加分类失败");
-    } finally {
-      setCatBusy(false);
-    }
-  }
-
-  async function handleRenameCategory(oldName: string) {
-    const nextName = normalizeDocCategoryName(renameDraft);
-    if (!nextName) {
-      toast.error("分类名称不能为空");
-      return;
-    }
-    if (nextName === oldName) {
-      setRenamingCat(null);
-      setRenameDraft("");
-      return;
-    }
-    setCatBusy(true);
-    try {
-      const res = await apiFetch<{
-        categories: string[];
-        updatedDocs: number;
-        oldName: string;
-        newName: string;
-      }>("/api/documents/categories", {
-        method: "PATCH",
-        ...jsonBody({ oldName, newName: nextName }),
-      });
-      setCategories(res.categories);
+      const updated = serializeDocument(updatedRaw);
       setDocs((prev) =>
-        prev.map((d) => (d.category === res.oldName ? { ...d, category: res.newName } : d)),
+        prev.map((d) =>
+          d.id === docId
+            ? {
+                ...d,
+                folderId: updated.folderId,
+                category: updated.category,
+                updatedAt: updated.updatedAt,
+              }
+            : d,
+        ),
       );
-      setCategoryFilter((prev) => (prev === res.oldName ? res.newName : prev));
-      if (category === res.oldName) {
-        setCategory(res.newName);
-        draftRef.current.category = res.newName;
+      if (targetFolderId) {
+        expandAncestorsForFolder(targetFolderId, true);
       }
-      setRenamingCat(null);
-      setRenameDraft("");
-      toast.success(
-        res.updatedDocs > 0
-          ? `已重命名为「${res.newName}」，同步更新 ${res.updatedDocs} 篇文档`
-          : `已重命名为「${res.newName}」`,
-      );
+      if (docId === activeId) {
+        setSelectedFolderId(targetFolderId);
+      }
+      const targetName = targetFolderId
+        ? (folderPathMap.get(targetFolderId) ?? "目标文件夹")
+        : `根目录（${ROOT_DOC_CATEGORY}）`;
+      toast.success(`已移动到「${targetName}」`);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "重命名分类失败");
-    } finally {
-      setCatBusy(false);
+      toast.error(error instanceof Error ? error.message : "移动文档失败");
     }
   }
 
-  async function executeDeleteCategory(targetName: string) {
-    setCatBusy(true);
+  async function moveFolderToParent(folderId: string, targetParentId: string | null) {
     try {
-      const remaining = allCategories.filter((c) => c !== targetName);
-      const preferredFallback = resolveFallbackDocCategory(remaining);
+      const updatedRaw = await apiFetch<Parameters<typeof serializeDocumentFolder>[0]>(
+        `/api/documents/folders/${folderId}`,
+        {
+          method: "PATCH",
+          ...jsonBody({ parentId: targetParentId }),
+        },
+      );
+      const updated = serializeDocumentFolder(updatedRaw);
+      const nextFolders = folders.map((f) => (f.id === folderId ? updated : f));
+      const nextPathMap = buildFolderPathMap(nextFolders);
+      const subtreeIds = getDescendantFolderIds(folderId, nextFolders);
+      setFolders(nextFolders);
+      setDocs((prev) =>
+        prev.map((d) =>
+          d.folderId && subtreeIds.has(d.folderId)
+            ? {
+                ...d,
+                category: (nextPathMap.get(d.folderId) ?? ROOT_DOC_CATEGORY).slice(0, 60),
+              }
+            : d,
+        ),
+      );
+      if (targetParentId) {
+        expandAncestorsForFolder(targetParentId, true, nextFolders);
+      }
+      toast.success(`已移动文件夹「${updated.name}」`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "移动文件夹失败");
+    }
+  }
+
+  async function handleFolderDialogSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!folderDialog) return;
+    const normalized = normalizeFolderName(folderNameDraft);
+    if (!normalized) {
+      toast.error("请输入文件夹名称");
+      return;
+    }
+
+    setFolderBusy(true);
+    try {
+      if (folderDialog.mode === "create") {
+        const createdRaw = await apiFetch<Parameters<typeof serializeDocumentFolder>[0]>(
+          "/api/documents/folders",
+          {
+            method: "POST",
+            ...jsonBody({
+              name: normalized,
+              parentId: folderDialog.parentId,
+            }),
+          },
+        );
+        const created = serializeDocumentFolder(createdRaw);
+        const nextFolders = [...folders, created];
+        setFolders(nextFolders);
+        setSelectedFolderId(created.id);
+        expandAncestorsForFolder(created.id, true, nextFolders);
+        setFolderDialog(null);
+        setFolderNameDraft("");
+        toast.success(`已创建文件夹「${created.name}」`);
+      } else {
+        const target = folderDialog.folder;
+        if (normalized === target.name) {
+          setFolderDialog(null);
+          return;
+        }
+        const updatedRaw = await apiFetch<Parameters<typeof serializeDocumentFolder>[0]>(
+          `/api/documents/folders/${target.id}`,
+          {
+            method: "PATCH",
+            ...jsonBody({ name: normalized }),
+          },
+        );
+        const updated = serializeDocumentFolder(updatedRaw);
+        const nextFolders = folders.map((f) => (f.id === target.id ? updated : f));
+        const nextPathMap = buildFolderPathMap(nextFolders);
+        const subtreeIds = getDescendantFolderIds(target.id, nextFolders);
+        setFolders(nextFolders);
+        setDocs((prev) =>
+          prev.map((d) =>
+            d.folderId && subtreeIds.has(d.folderId)
+              ? {
+                  ...d,
+                  category: (nextPathMap.get(d.folderId) ?? ROOT_DOC_CATEGORY).slice(0, 60),
+                }
+              : d,
+          ),
+        );
+        setFolderDialog(null);
+        setFolderNameDraft("");
+        toast.success(`已重命名为「${updated.name}」`);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "文件夹操作失败");
+    } finally {
+      setFolderBusy(false);
+    }
+  }
+
+  async function handleRenameDocSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!renameDocTarget) return;
+    const nextTitle = renameDocDraft.trim();
+    if (!nextTitle) {
+      toast.error("文档标题不能为空");
+      return;
+    }
+
+    setFolderBusy(true);
+    try {
+      const updatedRaw = await apiFetch<Parameters<typeof serializeDocument>[0]>(
+        `/api/documents/${renameDocTarget.id}`,
+        {
+          method: "PATCH",
+          ...jsonBody({ title: nextTitle }),
+        },
+      );
+      const updated = serializeDocument(updatedRaw);
+      setDocs((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+      if (updated.id === activeId) {
+        setTitle(updated.title);
+        draftRef.current.title = updated.title;
+      }
+      setRenameDocTarget(null);
+      setRenameDocDraft("");
+      toast.success("已更新文档标题");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "重命名失败");
+    } finally {
+      setFolderBusy(false);
+    }
+  }
+
+  async function handleMoveDialogSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!moveDialog) return;
+    const targetFolderId = moveTargetValue === ROOT_SELECT_VALUE ? null : moveTargetValue;
+    setFolderBusy(true);
+    try {
+      if (moveDialog.kind === "doc") {
+        await moveDocToFolder(moveDialog.doc.id, targetFolderId);
+      } else {
+        await moveFolderToParent(moveDialog.folder.id, targetFolderId);
+      }
+      setMoveDialog(null);
+    } finally {
+      setFolderBusy(false);
+    }
+  }
+
+  async function executeDeleteFolder() {
+    if (!deleteFolderTarget) return;
+    const target = deleteFolderTarget;
+    const modeChoice: "move_up" | "cascade" = deleteFolderCascade ? "cascade" : "move_up";
+    setFolderBusy(true);
+    try {
       const res = await apiFetch<{
-        categories: string[];
+        deleted: true;
+        mode: "move_up" | "cascade";
         movedDocs: number;
-        deleted: string;
-        fallback: string;
-      }>("/api/documents/categories", {
+        movedFolders: number;
+        deletedDocs: number;
+        deletedFolders: number;
+      }>(`/api/documents/folders/${target.id}`, {
         method: "DELETE",
-        ...jsonBody({ name: targetName, fallback: preferredFallback }),
+        ...jsonBody({ mode: modeChoice }),
       });
-      setCategories(res.categories);
-      setDocs((prev) =>
-        prev.map((d) => (d.category === res.deleted ? { ...d, category: res.fallback } : d)),
+
+      const refreshedFoldersRaw = await apiFetch<Parameters<typeof serializeDocumentFolder>[0][]>(
+        "/api/documents/folders",
       );
-      setCategoryFilter((prev) => (prev === res.deleted ? "" : prev));
-      if (category === res.deleted) {
-        setCategory(res.fallback);
-        draftRef.current.category = res.fallback;
+      const nextFolders = refreshedFoldersRaw.map(serializeDocumentFolder);
+      const nextPathMap = buildFolderPathMap(nextFolders);
+
+      if (modeChoice === "cascade") {
+        const subtreeIds = getDescendantFolderIds(target.id, folders);
+        const remainingDocs = docs.filter(
+          (d) => !(d.folderId && subtreeIds.has(d.folderId)),
+        );
+        setFolders(nextFolders);
+        setDocs(remainingDocs);
+        setExpandedIds((prev) => {
+          const next = new Set(prev);
+          for (const id of subtreeIds) next.delete(id);
+          return next;
+        });
+        if (selectedFolderId && subtreeIds.has(selectedFolderId)) {
+          setSelectedFolderId(target.parentId);
+        }
+        if (activeDoc && activeDoc.folderId && subtreeIds.has(activeDoc.folderId)) {
+          if (saveTimerRef.current) {
+            clearTimeout(saveTimerRef.current);
+            saveTimerRef.current = null;
+          }
+          draftRef.current.dirty = false;
+          hydratedDocId.current = null;
+          const nextDocId = remainingDocs[0]?.id ?? null;
+          setActiveId(nextDocId);
+          router.replace(nextDocId ? `/memos/docs/${nextDocId}` : "/memos/docs", {
+            scroll: false,
+          });
+        }
+        toast.success(`已删除文件夹及其中的 ${res.deletedDocs} 篇文档`);
+      } else {
+        const oldById = new Map(folders.map((f) => [f.id, f]));
+        const nextById = new Map(nextFolders.map((f) => [f.id, f]));
+        setFolders(nextFolders);
+        setDocs((prev) =>
+          prev.map((d) => {
+            if (d.folderId === target.id) {
+              const movedToId =
+                target.parentId && nextById.has(target.parentId) ? target.parentId : null;
+              return {
+                ...d,
+                folderId: movedToId,
+                category: movedToId
+                  ? (nextPathMap.get(movedToId) ?? ROOT_DOC_CATEGORY).slice(0, 60)
+                  : ROOT_DOC_CATEGORY,
+              };
+            }
+            if (d.folderId && oldById.has(d.folderId)) {
+              return {
+                ...d,
+                category: (nextPathMap.get(d.folderId) ?? ROOT_DOC_CATEGORY).slice(0, 60),
+              };
+            }
+            return d;
+          }),
+        );
+        setExpandedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(target.id);
+          if (target.parentId) next.add(target.parentId);
+          return next;
+        });
+        if (selectedFolderId === target.id) {
+          setSelectedFolderId(target.parentId);
+        }
+        toast.success(
+          res.movedDocs > 0 || res.movedFolders > 0
+            ? `已删除文件夹「${target.name}」，内部内容已安全移至${target.parentId ? "上级目录" : "根目录"}`
+            : `已删除文件夹「${target.name}」`,
+        );
       }
-      if (renamingCat === res.deleted) {
-        setRenamingCat(null);
-        setRenameDraft("");
-      }
-      setConfirmDeleteCat(null);
-      toast.success(
-        res.movedDocs > 0
-          ? `已删除「${res.deleted}」，${res.movedDocs} 篇文档已归入「${res.fallback}」`
-          : `已删除分类「${res.deleted}」`,
-      );
+      setDeleteFolderTarget(null);
+      setDeleteFolderCascade(false);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "删除分类失败");
+      toast.error(error instanceof Error ? error.message : "删除文件夹失败");
     } finally {
-      setCatBusy(false);
+      setFolderBusy(false);
     }
+  }
+
+  async function insertUploadedImages(files: File[]) {
+    if (!activeDoc) return;
+    const images = files.filter((f) => f.type.startsWith("image/"));
+    if (images.length === 0) return;
+
+    const el = textareaRef.current;
+    const selStart = el?.selectionStart ?? content.length;
+    const selEnd = el?.selectionEnd ?? content.length;
+
+    setUploadingImage(true);
+    try {
+      const uploaded = await uploadMarkdownImages(images, "document", activeDoc.id);
+      if (uploaded.length === 0) return;
+      const { nextValue, nextCursor } = insertMarkdownImagesAtCursor(
+        content,
+        selStart,
+        selEnd,
+        uploaded,
+      );
+      setContent(nextValue);
+      setCursorPos(nextCursor);
+      markDraftDirty({ content: nextValue });
+      toast.success(`已插入 ${uploaded.length} 张图片`);
+      window.requestAnimationFrame(() => {
+        const target = textareaRef.current;
+        if (target) {
+          target.focus();
+          target.setSelectionRange(nextCursor, nextCursor);
+        }
+      });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "图片上传失败");
+    } finally {
+      setUploadingImage(false);
+    }
+  }
+
+  function applyEditResult(nextValue: string, selectionStart: number, selectionEnd: number) {
+    setContent(nextValue);
+    setCursorPos(selectionEnd);
+    markDraftDirty({ content: nextValue });
+    window.requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(selectionStart, selectionEnd);
+    });
+  }
+
+  function runEditorCommand(command: DocFormatCommand) {
+    const el = textareaRef.current;
+    const start = el?.selectionStart ?? content.length;
+    const end = el?.selectionEnd ?? content.length;
+    const res = applyMarkdownCommand(content, start, end, command);
+    applyEditResult(res.nextValue, res.selectionStart, res.selectionEnd);
+  }
+
+  function runSlashCommand(cmd: DocSlashCommandItem) {
+    if (!slashMatch) return;
+    const stripped = `${content.slice(0, slashMatch.start)}${content.slice(slashMatch.end)}`;
+    if (cmd.id === "image") {
+      applyEditResult(stripped, slashMatch.start, slashMatch.start);
+      fileInputRef.current?.click();
+      return;
+    }
+    const res = applyMarkdownCommand(stripped, slashMatch.start, slashMatch.start, cmd.id);
+    applyEditResult(res.nextValue, res.selectionStart, res.selectionEnd);
+  }
+
+  function jumpToHeading(heading: MarkdownHeading) {
+    if (mode !== "edit") {
+      document
+        .getElementById(`doc-preview-L${heading.lineNumber}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    if (mode !== "preview") {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(heading.charOffset, heading.charOffset);
+        const approxTop = Math.max(0, (heading.lineNumber - 3) * 22);
+        el.scrollTo({ top: approxTop, behavior: "smooth" });
+      }
+    }
+  }
+
+  function toggleFilterTag(tag: string) {
+    setSelectedTags((prev) =>
+      prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag],
+    );
   }
 
   return (
@@ -478,7 +972,7 @@ export function DocsWorkspace({
         <div>
           <h1 className="display text-3xl leading-[1.1] sm:text-[2.5rem]">轻量长文档</h1>
           <p className="mt-2 text-sm text-muted">
-            沉淀底层逻辑、自我认知、里程碑与知识笔记，支持自动保存与 Markdown 导出。
+            以多级文件夹与标签构建个人知识库，支持大纲导航、斜杠块命令、自动保存与 Markdown 导出。
           </p>
         </div>
 
@@ -501,101 +995,181 @@ export function DocsWorkspace({
             </TabsList>
           </Tabs>
 
-          <Button size="sm" variant="accent" loading={creating} onClick={() => void createDoc()}>
-            <Plus className="size-3.5" /> 新建文档
-          </Button>
+          <div className="inline-flex items-center">
+            <Button
+              size="sm"
+              variant="accent"
+              loading={creating}
+              onClick={() => void createDoc()}
+              className="rounded-r-none"
+            >
+              <Plus className="size-3.5" /> 新建文档
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="accent"
+                  disabled={creating}
+                  aria-label="选择模板新建文档"
+                  className="rounded-l-none border-l border-white/25 px-2"
+                >
+                  <ChevronDown className="size-3.5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-64">
+                {DOC_TEMPLATES.map((tpl) => (
+                  <DropdownMenuItem
+                    key={tpl.id}
+                    onSelect={() => void createDoc(tpl)}
+                    className="flex flex-col items-start gap-0.5 py-2"
+                  >
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-ink">
+                      <Sparkles className="size-3 text-[var(--accent)]" />
+                      {tpl.label}
+                    </span>
+                    <span className="text-[11px] text-muted">{tpl.desc}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
       </header>
 
-      <div className="flex flex-wrap items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => setCategoryFilter("")}
-          className={cn(
-            "rounded-full border px-3 py-1 text-xs transition-colors",
-            !categoryFilter ? "border-line-strong bg-surface-2 text-ink" : "border-line text-muted hover:text-ink",
-          )}
-        >
-          全部（{docs.length}）
-        </button>
-        {allCategories.map((cat) => {
-          const count = categoryCounts.get(cat) ?? 0;
-          return (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setCategoryFilter(categoryFilter === cat ? "" : cat)}
-              className={cn(
-                "rounded-full border px-3 py-1 text-xs transition-colors",
-                categoryFilter === cat
-                  ? "border-[color-mix(in_srgb,var(--section)_45%,transparent)] bg-[color-mix(in_srgb,var(--section)_12%,transparent)] text-[var(--section)]"
-                  : "border-line text-muted hover:text-ink",
-              )}
-            >
-              {cat}
-              {count > 0 ? `（${count}）` : ""}
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => setManageCatOpen(true)}
-          className="inline-flex items-center gap-1 rounded-full border border-dashed border-line-strong px-2.5 py-1 text-xs text-muted transition-colors hover:border-line-strong hover:bg-surface-2 hover:text-ink"
-        >
-          <FolderCog className="size-3.5" />
-          管理分类
-        </button>
-      </div>
+      <div className={cn("grid gap-6", focusMode ? "grid-cols-1" : "lg:grid-cols-[290px_1fr]")}>
+        {!focusMode ? (
+          <aside className="space-y-3">
+            <div className="flex items-center gap-2">
+              <div className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 z-10 size-3.5 -translate-y-1/2 text-muted" />
+                <Input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="搜索文档"
+                  className="h-9 pl-8"
+                />
+              </div>
+              <Select
+                value={sortBy}
+                onChange={(v) => setSortBy(v as DocSortMode)}
+                size="sm"
+                className="w-[104px]"
+                aria-label="文档排序方式"
+                options={[
+                  { value: "updated", label: "最近更新" },
+                  { value: "created", label: "最近创建" },
+                  { value: "title", label: "按标题" },
+                ]}
+              />
+            </div>
 
-      <div className="grid gap-6 lg:grid-cols-[270px_1fr]">
-        <aside className="space-y-3">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 z-10 size-3.5 -translate-y-1/2 text-muted" />
-            <Input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索文档…"
-              className="h-9 pl-8"
+            {allTagCounts.length > 0 ? (
+              <div className="surface-card space-y-2 p-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="inline-flex items-center gap-1 font-medium text-muted">
+                    <Hash className="size-3" />
+                    标签筛选
+                  </span>
+                  {selectedTags.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTags([])}
+                      className="text-[11px] text-[var(--accent)] hover:underline"
+                    >
+                      清空（{selectedTags.length}）
+                    </button>
+                  ) : null}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {allTagCounts.map(({ tag, count }) => {
+                    const active = selectedTags.includes(tag);
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => toggleFilterTag(tag)}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] tabular-nums transition-colors",
+                          active
+                            ? "border-[color-mix(in_srgb,var(--section)_50%,transparent)] bg-[color-mix(in_srgb,var(--section)_16%,transparent)] font-medium text-[var(--section)]"
+                            : "border-line bg-surface-2/40 text-muted hover:border-line-strong hover:text-ink",
+                        )}
+                      >
+                        <span>#{tag}</span>
+                        <span className="opacity-70">{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
+            <DocFolderTree
+              folders={folders}
+              docs={docs}
+              filteredDocs={filteredDocs}
+              isFiltering={isFiltering}
+              sortBy={sortBy}
+              activeDocId={activeDoc?.id ?? null}
+              selectedFolderId={selectedFolderId}
+              expandedIds={expandedIds}
+              onSelectFolder={setSelectedFolderId}
+              onToggleExpand={(folderId) => {
+                setExpandedIds((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(folderId)) next.delete(folderId);
+                  else next.add(folderId);
+                  return next;
+                });
+              }}
+              onExpandAll={() => setExpandedIds(new Set(folders.map((f) => f.id)))}
+              onCollapseAll={() => setExpandedIds(new Set())}
+              onSelectDoc={selectDoc}
+              onCreateDocInFolder={(folderId) => void createDoc(undefined, folderId)}
+              onCreateFolder={(parentId) => {
+                setFolderNameDraft("");
+                setFolderDialog({ mode: "create", parentId });
+              }}
+              onRenameFolder={(folder) => {
+                setFolderNameDraft(folder.name);
+                setFolderDialog({ mode: "rename", folder });
+              }}
+              onMoveFolderRequest={(folder) => {
+                setMoveTargetValue(folder.parentId ?? ROOT_SELECT_VALUE);
+                setMoveDialog({ kind: "folder", folder });
+              }}
+              onDeleteFolderRequest={(folder) => {
+                setDeleteFolderCascade(false);
+                setDeleteFolderTarget(folder);
+              }}
+              onRenameDocRequest={(doc) => {
+                setRenameDocDraft(doc.title);
+                setRenameDocTarget(doc);
+              }}
+              onMoveDocRequest={(doc) => {
+                setMoveTargetValue(doc.folderId ?? ROOT_SELECT_VALUE);
+                setMoveDialog({ kind: "doc", doc });
+              }}
+              onTogglePinDoc={(doc) => void togglePin(doc)}
+              onExportDoc={(doc) => exportMarkdown(doc)}
+              onDeleteDocRequest={(doc) => setDeleteDocTarget(doc)}
+              onMoveDocToFolder={(docId, targetFolderId) =>
+                void moveDocToFolder(docId, targetFolderId)
+              }
+              onMoveFolderToParent={(folderId, targetParentId) =>
+                void moveFolderToParent(folderId, targetParentId)
+              }
+              onResetFilters={() => {
+                setSelectedTags([]);
+                setQuery("");
+              }}
             />
-          </div>
+          </aside>
+        ) : null}
 
-          <div className="surface-card max-h-[66vh] divide-y divide-line overflow-y-auto">
-            {filteredDocs.length === 0 ? (
-              <p className="p-6 text-center text-xs text-muted">暂无文档</p>
-            ) : (
-              filteredDocs.map((doc) => {
-                const active = doc.id === activeDoc?.id;
-                return (
-                  <button
-                    key={doc.id}
-                    type="button"
-                    onClick={() => {
-                      if (doc.id === activeId) return;
-                      flushPendingDraft();
-                      setActiveId(doc.id);
-                      router.replace(`/memos/docs/${doc.id}`, { scroll: false });
-                    }}
-                    className={cn(
-                      "block w-full px-3.5 py-3 text-left transition-colors",
-                      active ? "bg-surface-2" : "hover:bg-surface-2/50",
-                    )}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="truncate text-sm font-medium text-ink">{doc.title}</p>
-                      {doc.pinned ? <Pin className="size-3 shrink-0 text-[var(--accent)]" /> : null}
-                    </div>
-                    <div className="mt-1 flex items-center justify-between text-xs text-muted">
-                      <span>{doc.category}</span>
-                      <span className="font-mono">{formatRelative(doc.updatedAt)}</span>
-                    </div>
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </aside>
-
-        <div>
+        <div className="min-w-0">
           {!activeDoc ? (
             <EmptyState
               icon={<FileText className="size-8" />}
@@ -608,7 +1182,8 @@ export function DocsWorkspace({
               }
             />
           ) : (
-            <div className="surface-card flex min-h-[640px] flex-col overflow-hidden">
+            <div className="surface-card flex min-h-[680px] flex-col overflow-hidden">
+              {/* Header: Title, Folder path selector, Save state, Mode switcher, Actions */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
                 <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
                   <Input
@@ -622,20 +1197,27 @@ export function DocsWorkspace({
                     placeholder="文档标题"
                   />
                   <Select
-                    value={category}
-                    onChange={(v) => {
-                      setCategory(v);
-                      markDraftDirty({ category: v });
+                    value={
+                      activeDoc.folderId && folders.some((f) => f.id === activeDoc.folderId)
+                        ? activeDoc.folderId
+                        : ROOT_SELECT_VALUE
+                    }
+                    onChange={(val) => {
+                      const nextFolderId = val === ROOT_SELECT_VALUE ? null : val;
+                      if (nextFolderId !== activeDoc.folderId) {
+                        void moveDocToFolder(activeDoc.id, nextFolderId);
+                      }
                     }}
                     size="sm"
-                    className="w-[120px]"
-                    aria-label="文档分类"
-                    options={allCategories.map((c) => ({ value: c, label: c }))}
+                    className="w-[196px]"
+                    triggerClassName="w-full"
+                    aria-label="所属文件夹"
+                    options={folderSelectOptions}
                   />
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="mr-1 font-mono text-xs text-muted">
+                  <span className="mr-1 text-xs text-muted">
                     {saveState === "saving"
                       ? "保存中…"
                       : saveState === "dirty"
@@ -645,7 +1227,10 @@ export function DocsWorkspace({
                           : ""}
                   </span>
 
-                  <div data-surface="well" className="inline-flex rounded-[var(--primitive-radius-control)] p-0.5">
+                  <div
+                    data-surface="well"
+                    className="inline-flex rounded-[var(--primitive-radius-control)] p-0.5"
+                  >
                     {(
                       [
                         ["edit", PenLine, "编辑"],
@@ -673,37 +1258,35 @@ export function DocsWorkspace({
                     ref={fileInputRef}
                     type="file"
                     accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+                    multiple
                     className="hidden"
                     onChange={(e) => {
-                      const file = e.target.files?.[0];
+                      const files = Array.from(e.target.files ?? []);
                       e.target.value = "";
-                      if (file) void insertUploadedImage(file);
+                      if (files.length > 0) void insertUploadedImages(files);
                     }}
                   />
                   <Button
                     type="button"
                     size="icon-sm"
                     variant="outline"
-                    onClick={() => fileInputRef.current?.click()}
-                    aria-label="插入图片"
-                  >
-                    <ImagePlus className="size-3.5" />
-                  </Button>
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="outline"
                     onClick={() => void togglePin()}
                     aria-label={activeDoc.pinned ? "取消置顶" : "置顶文档"}
+                    title={activeDoc.pinned ? "取消置顶" : "置顶文档"}
                   >
-                    {activeDoc.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+                    {activeDoc.pinned ? (
+                      <PinOff className="size-3.5" />
+                    ) : (
+                      <Pin className="size-3.5" />
+                    )}
                   </Button>
                   <Button
                     type="button"
                     size="icon-sm"
                     variant="outline"
-                    onClick={exportMarkdown}
+                    onClick={() => exportMarkdown()}
                     aria-label="导出 Markdown"
+                    title="导出 Markdown (.md)"
                   >
                     <Download className="size-3.5" />
                   </Button>
@@ -712,229 +1295,553 @@ export function DocsWorkspace({
                     size="icon-sm"
                     variant="ghost"
                     className="text-[var(--apple-red)]"
-                    onClick={() => setConfirmDelete(true)}
+                    onClick={() => setDeleteDocTarget(activeDoc)}
                     aria-label="删除文档"
+                    title="删除文档"
                   >
                     <Trash2 className="size-3.5" />
                   </Button>
                 </div>
               </div>
 
-              <div className="border-b border-line px-4 py-2">
-                <Input
-                  value={tagsText}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setTagsText(val);
-                    markDraftDirty({ tagsText: val });
+              {/* Tag capsule selector */}
+              <div className="border-b border-line">
+                <DocTagInput
+                  tags={tags}
+                  allTagCounts={allTagCounts}
+                  onChange={(nextTags) => {
+                    setTags(nextTags);
+                    markDraftDirty({ tags: nextTags });
                   }}
-                  placeholder="标签（逗号分隔，例如：思考, 原则）"
-                  className="h-8 border-0 bg-transparent px-0 text-xs shadow-none"
                 />
               </div>
 
-              <div
-                className={cn(
-                  "grid flex-1 divide-y divide-line lg:divide-x lg:divide-y-0",
-                  mode === "split" ? "lg:grid-cols-2" : "grid-cols-1",
-                )}
-              >
-                {mode !== "preview" ? (
-                  <textarea
-                    value={content}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setContent(val);
-                      markDraftDirty({ content: val });
-                    }}
-                    onPaste={(e) => {
-                      const items = Array.from(e.clipboardData?.items ?? []);
-                      const file = items
-                        .find((i) => i.kind === "file" && i.type.startsWith("image/"))
-                        ?.getAsFile();
-                      if (file) {
-                        e.preventDefault();
-                        void insertUploadedImage(file);
-                      }
-                    }}
-                    placeholder="开始使用 Markdown 写作…"
-                    className="min-h-[520px] w-full resize-none bg-transparent p-5 font-mono text-sm leading-relaxed text-ink outline-none"
-                  />
-                ) : null}
+              {/* Professional Formatting Toolbar */}
+              <DocEditorToolbar
+                mode={mode}
+                uploadingImage={uploadingImage}
+                outlineOpen={outlineOpen}
+                headingCount={headings.length}
+                focusMode={focusMode}
+                onCommand={runEditorCommand}
+                onPickImage={() => fileInputRef.current?.click()}
+                onToggleOutline={() => setOutlineOpen((v) => !v)}
+                onToggleFocusMode={() => setFocusMode((v) => !v)}
+              />
 
-                {mode !== "edit" ? (
-                  <div className="markdown min-h-[520px] overflow-y-auto p-5">
-                    {content.trim() ? (
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
+              {/* Main Workspace: Editor / Preview + Optional TOC Outline */}
+              <div className="relative flex min-h-[540px] flex-1">
+                <div
+                  className={cn(
+                    "relative grid min-w-0 flex-1 divide-y divide-line lg:divide-x lg:divide-y-0",
+                    mode === "split" ? "lg:grid-cols-2" : "grid-cols-1",
+                  )}
+                >
+                  {mode !== "preview" ? (
+                    <div className="relative flex min-h-[540px] flex-col">
+                      <textarea
+                        ref={textareaRef}
+                        value={content}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setContent(val);
+                          setCursorPos(e.target.selectionStart ?? val.length);
+                          setSlashDismissedPos(null);
+                          markDraftDirty({ content: val });
+                        }}
+                        onClick={(e) =>
+                          setCursorPos(e.currentTarget.selectionStart ?? content.length)
+                        }
+                        onKeyUp={(e) =>
+                          setCursorPos(e.currentTarget.selectionStart ?? content.length)
+                        }
+                        onSelect={(e) =>
+                          setCursorPos(e.currentTarget.selectionStart ?? content.length)
+                        }
+                        onKeyDown={(e) => {
+                          if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+                            const key = e.key.toLowerCase();
+                            if (key === "s") {
+                              e.preventDefault();
+                              flushPendingDraft(true);
+                              return;
+                            }
+                            if (key === "b") {
+                              e.preventDefault();
+                              runEditorCommand("bold");
+                              return;
+                            }
+                            if (key === "i") {
+                              e.preventDefault();
+                              runEditorCommand("italic");
+                              return;
+                            }
+                            if (key === "k") {
+                              e.preventDefault();
+                              runEditorCommand("link");
+                              return;
+                            }
+                            if (key === "e") {
+                              e.preventDefault();
+                              runEditorCommand("inlineCode");
+                              return;
+                            }
+                          }
+
+                          if (slashMatch && slashCommands.length > 0) {
+                            if (e.key === "ArrowDown") {
+                              e.preventDefault();
+                              setSlashIndex((prev) => (prev + 1) % slashCommands.length);
+                              return;
+                            }
+                            if (e.key === "ArrowUp") {
+                              e.preventDefault();
+                              setSlashIndex(
+                                (prev) => (prev - 1 + slashCommands.length) % slashCommands.length,
+                              );
+                              return;
+                            }
+                            if (e.key === "Enter" || e.key === "Tab") {
+                              const chosen = slashCommands[slashIndex];
+                              if (chosen) {
+                                e.preventDefault();
+                                runSlashCommand(chosen);
+                                return;
+                              }
+                            }
+                            if (e.key === "Escape") {
+                              e.preventDefault();
+                              setSlashDismissedPos(slashMatch.start);
+                              return;
+                            }
+                          }
+
+                          const start = e.currentTarget.selectionStart ?? content.length;
+                          const end = e.currentTarget.selectionEnd ?? content.length;
+
+                          if (e.key === "Tab") {
+                            e.preventDefault();
+                            const res = handleSmartTab(content, start, end, e.shiftKey);
+                            applyEditResult(res.nextValue, res.selectionStart, res.selectionEnd);
+                            return;
+                          }
+
+                          if (
+                            e.key === "Enter" &&
+                            !e.metaKey &&
+                            !e.ctrlKey &&
+                            !e.shiftKey &&
+                            !e.altKey
+                          ) {
+                            const res = handleSmartEnter(content, start, end);
+                            if (res) {
+                              e.preventDefault();
+                              applyEditResult(res.nextValue, res.selectionStart, res.selectionEnd);
+                            }
+                          }
+                        }}
+                        onPaste={(e) => {
+                          const files = extractImageFilesFromDataTransfer(e.clipboardData);
+                          if (files.length > 0) {
+                            e.preventDefault();
+                            void insertUploadedImages(files);
+                          }
+                        }}
+                        onDragOver={(e) => {
+                          if (Array.from(e.dataTransfer.types ?? []).includes("Files")) {
+                            e.preventDefault();
+                            if (!docDragOver) setDocDragOver(true);
+                          }
+                        }}
+                        onDragLeave={() => {
+                          if (docDragOver) setDocDragOver(false);
+                        }}
+                        onDrop={(e) => {
+                          const files = extractImageFilesFromDataTransfer(e.dataTransfer);
+                          setDocDragOver(false);
+                          if (files.length > 0) {
+                            e.preventDefault();
+                            void insertUploadedImages(files);
+                          }
+                        }}
+                        placeholder="开始使用 Markdown 写作（输入 / 唤起快捷块命令，支持 Tab 缩进、粘贴截图或拖拽图片）…"
+                        className={cn(
+                          "min-h-[540px] w-full flex-1 resize-none bg-transparent p-5 font-mono text-sm leading-relaxed text-ink outline-none transition-colors",
+                          docDragOver &&
+                            "bg-[var(--primitive-info-surface)]/25 ring-2 ring-inset ring-[var(--accent)]",
+                        )}
+                      />
+
+                      {slashMatch && slashCommands.length > 0 ? (
+                        <div className="material-popover absolute bottom-3 left-4 z-30 w-72 max-w-[90%] overflow-hidden rounded-xl border border-line bg-surface p-1.5 shadow-xl">
+                          <div className="flex items-center justify-between px-2.5 py-1 text-[11px] text-muted">
+                            <span>快捷插入模块</span>
+                            <span>↑↓ · Enter 插入 · Esc 关闭</span>
+                          </div>
+                          <div className="max-h-64 overflow-y-auto">
+                            {slashCommands.map((cmd, idx) => (
+                              <button
+                                key={cmd.id}
+                                type="button"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  runSlashCommand(cmd);
+                                }}
+                                className={cn(
+                                  "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left transition-colors",
+                                  idx === slashIndex
+                                    ? "bg-surface-2 text-ink"
+                                    : "text-ink-soft hover:bg-surface-2/60",
+                                )}
+                              >
+                                <div className="min-w-0">
+                                  <p className="text-xs font-medium">{cmd.label}</p>
+                                  <p className="truncate text-[11px] text-muted">{cmd.desc}</p>
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  {mode !== "edit" ? (
+                    <div className="markdown max-h-[72vh] min-h-[540px] overflow-y-auto p-5">
+                      {content.trim() ? (
+                        <MarkdownContent content={content} headingIdPrefix="doc-preview" />
+                      ) : (
+                        <p className="text-sm text-muted">暂无正文内容</p>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+
+                {outlineOpen ? (
+                  <aside className="hidden w-56 shrink-0 flex-col border-l border-line bg-surface-2/25 p-3 xl:flex">
+                    <div className="mb-2 flex items-center justify-between px-1 text-xs font-semibold text-ink-soft">
+                      <span className="inline-flex items-center gap-1.5">
+                        <ListTree className="size-3.5 text-muted" />
+                        文档大纲
+                      </span>
+                      <span className="text-[11px] tabular-nums text-muted">
+                        {headings.length}
+                      </span>
+                    </div>
+
+                    {headings.length === 0 ? (
+                      <p className="px-1 py-4 text-[11px] leading-relaxed text-muted">
+                        使用 <code className="rounded bg-surface-2 px-1">#</code>、
+                        <code className="rounded bg-surface-2 px-1">##</code> 或{" "}
+                        <code className="rounded bg-surface-2 px-1">###</code> 自动生成章节目录
+                      </p>
                     ) : (
-                      <p className="text-sm text-muted">暂无正文内容</p>
+                      <nav className="max-h-[64vh] flex-1 space-y-0.5 overflow-y-auto pr-0.5">
+                        {headings.map((h) => (
+                          <button
+                            key={`${h.lineNumber}-${h.charOffset}`}
+                            type="button"
+                            onClick={() => jumpToHeading(h)}
+                            title={h.text}
+                            className={cn(
+                              "block w-full truncate rounded-md py-1 pr-2 text-left text-xs transition-colors hover:bg-surface-2 hover:text-ink",
+                              h.level === 1
+                                ? "pl-2 font-medium text-ink"
+                                : h.level === 2
+                                  ? "pl-4 text-ink-soft"
+                                  : "pl-6 text-[11px] text-muted",
+                            )}
+                          >
+                            {h.text}
+                          </button>
+                        ))}
+                      </nav>
                     )}
-                  </div>
+                  </aside>
                 ) : null}
               </div>
+
+              {/* Bottom Status Bar */}
+              <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface-2/30 px-4 py-2 text-xs text-muted">
+                <div className="flex flex-wrap items-center gap-3 tabular-nums">
+                  <span>{docStats.words} 字词</span>
+                  <span>{docStats.lines} 行</span>
+                  <span>
+                    {docStats.readingMinutes > 0
+                      ? `预计阅读 ${docStats.readingMinutes} 分钟`
+                      : "空白文档"}
+                  </span>
+                  <span className="hidden text-[11px] text-muted/80 md:inline">
+                    输入 / 插入块 · Tab 缩进 · ⌘/Ctrl+S 立即保存
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-xs"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(content);
+                      toast.success("已复制全文 Markdown");
+                    }}
+                  >
+                    <Copy className="size-3" />
+                    复制全文
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={saveState === "dirty" ? "accent" : "outline"}
+                    disabled={saveState !== "dirty"}
+                    className="h-7 px-2.5 text-xs"
+                    onClick={() => flushPendingDraft(true)}
+                  >
+                    <Save className="size-3" />
+                    立即保存
+                  </Button>
+                </div>
+              </footer>
             </div>
           )}
         </div>
       </div>
 
+      {/* Delete Document Confirm */}
       <ConfirmDialog
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
-        onConfirm={() => void deleteDoc()}
-        loading={deleting}
-        title={`删除文档「${activeDoc?.title ?? ""}」？`}
+        open={Boolean(deleteDocTarget)}
+        onOpenChange={(open) => {
+          if (!open && !deletingDoc) setDeleteDocTarget(null);
+        }}
+        onConfirm={() => deleteDocTarget && void executeDeleteDoc(deleteDocTarget)}
+        loading={deletingDoc}
+        title={`删除文档「${deleteDocTarget?.title ?? ""}」？`}
         description="删除后无法恢复。"
       />
 
+      {/* Create / Rename Folder Dialog */}
       <Dialog
-        open={manageCatOpen}
+        open={Boolean(folderDialog)}
         onOpenChange={(open) => {
-          setManageCatOpen(open);
-          if (!open) {
-            setRenamingCat(null);
-            setRenameDraft("");
+          if (!open && !folderBusy) {
+            setFolderDialog(null);
+            setFolderNameDraft("");
           }
         }}
       >
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>管理长文档分类</DialogTitle>
-            <DialogDescription>
-              新增、重命名或删除文档分类。重命名会同步更新该分类下的所有文档；删除有文档的分类时会自动将文档归入兜底分类。
-            </DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={handleAddCategory} className="mt-3 flex items-center gap-2">
+        <DialogContent
+          className="max-w-sm"
+          title={folderDialog?.mode === "rename" ? "重命名文件夹" : "新建文件夹"}
+          description={
+            folderDialog?.mode === "create"
+              ? `所属目录：${
+                  folderDialog.parentId
+                    ? (folderPathMap.get(folderDialog.parentId) ?? "未知目录")
+                    : `根目录（${ROOT_DOC_CATEGORY}）`
+                }`
+              : folderDialog?.mode === "rename"
+                ? `当前路径：${folderPathMap.get(folderDialog.folder.id) ?? folderDialog.folder.name}`
+                : undefined
+          }
+        >
+          <form onSubmit={handleFolderDialogSubmit} className="space-y-4">
             <Input
-              value={newCatName}
-              onChange={(e) => setNewCatName(e.target.value)}
-              maxLength={24}
-              placeholder="输入新分类名称（最多 24 字）…"
-              className="h-9 flex-1"
+              autoFocus
+              value={folderNameDraft}
+              onChange={(e) => setFolderNameDraft(e.target.value)}
+              maxLength={48}
+              placeholder="输入文件夹名称（不支持 / 或 \\）…"
             />
-            <Button
-              type="submit"
-              size="sm"
-              variant="accent"
-              loading={catBusy}
-              disabled={!newCatName.trim()}
-            >
-              <Plus className="size-3.5" /> 添加
-            </Button>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={folderBusy}
+                onClick={() => {
+                  setFolderDialog(null);
+                  setFolderNameDraft("");
+                }}
+              >
+                取消
+              </Button>
+              <Button
+                type="submit"
+                variant="accent"
+                size="sm"
+                loading={folderBusy}
+                disabled={!normalizeFolderName(folderNameDraft)}
+              >
+                {folderDialog?.mode === "rename" ? "保存名称" : "创建文件夹"}
+              </Button>
+            </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
 
-          <div className="mt-3 max-h-72 divide-y divide-line overflow-y-auto rounded-xl border border-line">
-            {allCategories.map((cat) => {
-              const count = categoryCounts.get(cat) ?? 0;
-              const isRenaming = renamingCat === cat;
-              const canDelete = allCategories.length > 1;
-              return (
-                <div key={cat} className="flex items-center justify-between gap-2 px-3 py-2">
-                  {isRenaming ? (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void handleRenameCategory(cat);
-                      }}
-                      className="flex flex-1 items-center gap-1.5"
-                    >
-                      <Input
-                        autoFocus
-                        value={renameDraft}
-                        onChange={(e) => setRenameDraft(e.target.value)}
-                        maxLength={24}
-                        className="h-8 flex-1 text-xs"
-                      />
-                      <Button
-                        type="submit"
-                        size="icon-sm"
-                        variant="accent"
-                        loading={catBusy}
-                        aria-label="确认重命名"
-                      >
-                        <Check className="size-3.5" />
-                      </Button>
-                      <Button
-                        type="button"
-                        size="icon-sm"
-                        variant="ghost"
-                        onClick={() => {
-                          setRenamingCat(null);
-                          setRenameDraft("");
-                        }}
-                        aria-label="取消重命名"
-                      >
-                        <X className="size-3.5" />
-                      </Button>
-                    </form>
-                  ) : (
-                    <>
-                      <div className="min-w-0 flex-1">
-                        <span className="truncate text-sm font-medium text-ink">{cat}</span>
-                        <span className="ml-2 font-mono text-xs text-muted">{count} 篇</span>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <Button
-                          type="button"
-                          size="icon-sm"
-                          variant="ghost"
-                          disabled={catBusy}
-                          onClick={() => {
-                            setRenamingCat(cat);
-                            setRenameDraft(cat);
-                          }}
-                          aria-label={`重命名分类 ${cat}`}
-                        >
-                          <Pencil className="size-3.5" />
-                        </Button>
-                        <Button
-                          type="button"
-                          size="icon-sm"
-                          variant="ghost"
-                          disabled={catBusy || !canDelete}
-                          title={!canDelete ? "至少保留一个分类" : `删除分类 ${cat}`}
-                          className="text-[var(--apple-red)]"
-                          onClick={() => {
-                            if (count > 0) {
-                              setConfirmDeleteCat(cat);
-                            } else {
-                              void executeDeleteCategory(cat);
-                            }
-                          }}
-                          aria-label={`删除分类 ${cat}`}
-                        >
-                          <Trash2 className="size-3.5" />
-                        </Button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+      {/* Rename Document Dialog */}
+      <Dialog
+        open={Boolean(renameDocTarget)}
+        onOpenChange={(open) => {
+          if (!open && !folderBusy) {
+            setRenameDocTarget(null);
+            setRenameDocDraft("");
+          }
+        }}
+      >
+        <DialogContent className="max-w-sm" title="重命名文档">
+          <form onSubmit={handleRenameDocSubmit} className="space-y-4">
+            <Input
+              autoFocus
+              value={renameDocDraft}
+              onChange={(e) => setRenameDocDraft(e.target.value)}
+              maxLength={300}
+              placeholder="输入文档标题…"
+            />
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={folderBusy}
+                onClick={() => {
+                  setRenameDocTarget(null);
+                  setRenameDocDraft("");
+                }}
+              >
+                取消
+              </Button>
+              <Button
+                type="submit"
+                variant="accent"
+                size="sm"
+                loading={folderBusy}
+                disabled={!renameDocDraft.trim()}
+              >
+                保存标题
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
-          <DialogFooter className="mt-3">
-            <Button type="button" variant="outline" onClick={() => setManageCatOpen(false)}>
-              完成
+      {/* Move Document / Folder Dialog */}
+      <Dialog
+        open={Boolean(moveDialog)}
+        onOpenChange={(open) => {
+          if (!open && !folderBusy) setMoveDialog(null);
+        }}
+      >
+        <DialogContent
+          className="max-w-sm"
+          title={moveDialog?.kind === "folder" ? "移动文件夹" : "移动文档"}
+          description={
+            moveDialog?.kind === "folder"
+              ? `选择文件夹「${moveDialog.folder.name}」的新上级目录`
+              : moveDialog?.kind === "doc"
+                ? `选择文档「${moveDialog.doc.title}」要归属的文件夹`
+                : undefined
+          }
+        >
+          <form onSubmit={handleMoveDialogSubmit} className="space-y-4">
+            <Select
+              className="w-full"
+              triggerClassName="w-full"
+              value={moveTargetValue}
+              onChange={(val) => setMoveTargetValue(val)}
+              options={moveTargetOptions}
+              aria-label="目标文件夹"
+            />
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={folderBusy}
+                onClick={() => setMoveDialog(null)}
+              >
+                取消
+              </Button>
+              <Button type="submit" variant="accent" size="sm" loading={folderBusy}>
+                确认移动
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Folder Dialog */}
+      <Dialog
+        open={Boolean(deleteFolderTarget)}
+        onOpenChange={(open) => {
+          if (!open && !folderBusy) {
+            setDeleteFolderTarget(null);
+            setDeleteFolderCascade(false);
+          }
+        }}
+      >
+        <DialogContent
+          className="max-w-md"
+          title={`删除文件夹「${deleteFolderTarget?.name ?? ""}」？`}
+          description={
+            deleteFolderImpact.subfolderCount === 0 && deleteFolderImpact.docCount === 0
+              ? "这是一个空文件夹，删除后不会影响任何文档。"
+              : `该文件夹下包含 ${deleteFolderImpact.subfolderCount} 个子文件夹与 ${deleteFolderImpact.docCount} 篇文档。默认仅移除此文件夹，并将其内部内容安全移至${deleteFolderTarget?.parentId ? "上级目录" : "根目录"}。`
+          }
+        >
+          {deleteFolderImpact.subfolderCount > 0 || deleteFolderImpact.docCount > 0 ? (
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-surface-2/40 p-3 text-xs leading-relaxed">
+              <input
+                type="checkbox"
+                checked={deleteFolderCascade}
+                onChange={(e) => setDeleteFolderCascade(e.target.checked)}
+                className="mt-0.5 size-4 shrink-0 accent-[var(--apple-red)]"
+              />
+              <span
+                className={cn(
+                  deleteFolderCascade ? "font-medium text-[var(--apple-red)]" : "text-ink-soft",
+                )}
+              >
+                连同内部所有子文件夹和文档一起彻底删除（含图片附件，不可恢复）
+              </span>
+            </label>
+          ) : null}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={folderBusy}
+              onClick={() => {
+                setDeleteFolderTarget(null);
+                setDeleteFolderCascade(false);
+              }}
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={
+                deleteFolderCascade ||
+                (deleteFolderImpact.subfolderCount === 0 && deleteFolderImpact.docCount === 0)
+                  ? "danger"
+                  : "accent"
+              }
+              loading={folderBusy}
+              onClick={() => void executeDeleteFolder()}
+            >
+              {deleteFolderCascade
+                ? "彻底删除（含文档）"
+                : deleteFolderImpact.subfolderCount > 0 || deleteFolderImpact.docCount > 0
+                  ? "仅删文件夹并移出内容"
+                  : "确认删除"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      <ConfirmDialog
-        open={Boolean(confirmDeleteCat)}
-        onOpenChange={(open) => {
-          if (!open && !catBusy) setConfirmDeleteCat(null);
-        }}
-        onConfirm={() => confirmDeleteCat && void executeDeleteCategory(confirmDeleteCat)}
-        loading={catBusy}
-        title={`删除分类「${confirmDeleteCat ?? ""}」？`}
-        description={
-          confirmDeleteCat
-            ? `该分类下共有 ${categoryCounts.get(confirmDeleteCat) ?? 0} 篇文档，删除后将自动归入「${deleteFallbackPreview}」，不会丢失文档内容。`
-            : ""
-        }
-      />
     </div>
   );
 }

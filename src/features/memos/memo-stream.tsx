@@ -22,6 +22,7 @@ import { toast } from "sonner";
 import { apiFetch, jsonBody } from "@/lib/client-api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useContextMenu } from "@/components/ui/context-menu";
 import {
   ConfirmDialog,
   Dialog,
@@ -597,6 +598,7 @@ const MemoCard = memo(function MemoCard({
   onRemoveRelation: (memoId: string, relatedMemoId: string) => Promise<void>;
 }) {
   const [relationOpen, setRelationOpen] = useState(false);
+  const { openContextMenu } = useContextMenu();
 
   const otherMemos = useMemo(() => {
     if (!relationOpen) return [];
@@ -619,6 +621,49 @@ const MemoCard = memo(function MemoCard({
 
   return (
     <article
+      onContextMenu={(e) => {
+        openContextMenu(e, {
+          title: "闪念笔记",
+          subtitle: memo.content.replace(/\s+/g, " ").trim().slice(0, 32),
+          items: [
+            {
+              type: "item",
+              label: "编辑内容",
+              icon: <Pencil />,
+              onSelect: () => onEdit(memo.id),
+            },
+            {
+              type: "item",
+              label: memo.pinned ? "取消置顶" : "置顶闪念",
+              icon: memo.pinned ? <PinOff /> : <Pin />,
+              onSelect: () => void onUpdate(memo.id, { pinned: !memo.pinned }),
+            },
+            {
+              type: "item",
+              label: "复制全文",
+              icon: <Copy />,
+              onSelect: () => {
+                void navigator.clipboard.writeText(memo.content);
+                toast.success("已复制 Markdown");
+              },
+            },
+            {
+              type: "item",
+              label: memo.archived ? "恢复归档" : "归档闪念",
+              icon: memo.archived ? <ArchiveRestore /> : <Archive />,
+              onSelect: () => void onUpdate(memo.id, { archived: !memo.archived }),
+            },
+            { type: "separator" },
+            {
+              type: "item",
+              label: "删除闪念",
+              icon: <Trash2 />,
+              danger: true,
+              onSelect: () => onRequestDelete(memo.id),
+            },
+          ],
+        });
+      }}
       style={{ contentVisibility: "auto", containIntrinsicSize: "auto 140px" }}
       className={cn(
         "surface-card p-4 transition-colors",

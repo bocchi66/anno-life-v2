@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { useContextMenu } from "@/components/ui/context-menu";
 import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -73,6 +74,7 @@ export function HabitsWorkspace({
   todayYmd: string;
 }) {
   const router = useRouter();
+  const { openContextMenu } = useContextMenu();
   const [habits, setHabits] = useState<HabitItem[]>(initialHabits);
   const [stats, setStats] = useState<HabitOverviewStatsData>(initialStats);
   const [areaFilter, setAreaFilter] = useState<string>("all");
@@ -700,7 +702,74 @@ export function HabitsWorkspace({
             const showMiniHeat = Boolean(expandedHeatmapIds[habit.id]);
 
             return (
-              <article key={habit.id} className="surface-card p-5">
+              <article
+                key={habit.id}
+                onContextMenu={(e) => {
+                  openContextMenu(e, {
+                    title: habit.title,
+                    items: [
+                      ...(!habit.archived
+                        ? [
+                            {
+                              type: "item" as const,
+                              label: isMulti
+                                ? "今日打卡 +1"
+                                : habit.todayDone
+                                  ? "撤销今日打卡"
+                                  : "今日打卡",
+                              icon: habit.todayDone && !isMulti ? <RotateCcw /> : <Check />,
+                              disabled: isBusy,
+                              onSelect: () =>
+                                void checkIn(habit, todayYmd, isMulti ? "increment" : "set", !isMulti),
+                            },
+                            ...(isMulti && habit.todayCount > 0
+                              ? [
+                                  {
+                                    type: "item" as const,
+                                    label: "撤销今日记录",
+                                    icon: <RotateCcw />,
+                                    disabled: isBusy,
+                                    onSelect: () => void undoDay(habit, todayYmd),
+                                  },
+                                ]
+                              : []),
+                          ]
+                        : []),
+                      {
+                        type: "item",
+                        label: showMiniHeat ? "收起打卡日历" : "展开打卡日历",
+                        icon: <CalendarRange />,
+                        onSelect: () =>
+                          setExpandedHeatmapIds((prev) => ({
+                            ...prev,
+                            [habit.id]: !prev[habit.id],
+                          })),
+                      },
+                      {
+                        type: "item",
+                        label: "编辑习惯",
+                        icon: <Edit3 />,
+                        onSelect: () => openEditDialog(habit),
+                      },
+                      {
+                        type: "item",
+                        label: habit.archived ? "恢复习惯" : "归档习惯",
+                        icon: habit.archived ? <ArchiveRestore /> : <Archive />,
+                        onSelect: () => void toggleArchive(habit),
+                      },
+                      { type: "separator" },
+                      {
+                        type: "item",
+                        label: "删除习惯",
+                        icon: <Trash2 />,
+                        danger: true,
+                        onSelect: () => setDeletingHabit(habit),
+                      },
+                    ],
+                  });
+                }}
+                className="surface-card p-5"
+              >
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                   <div className="min-w-0 flex-1 space-y-2">
                     <div className="flex flex-wrap items-center gap-2">

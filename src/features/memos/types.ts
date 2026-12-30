@@ -1,4 +1,4 @@
-import type { Document, MediaType } from "@/db/schema";
+import type { Document, DocumentFolder, MediaType } from "@/db/schema";
 import { DEFAULT_DOC_CATEGORIES } from "@/lib/doc-categories";
 import type { MemoAttachmentInfo, MemoHydrated, MemoStatsResult } from "@/lib/memos";
 
@@ -33,10 +33,20 @@ export interface MemoItem {
 
 export type MemoStatsData = MemoStatsResult;
 
+export interface DocumentFolderItem {
+  id: string;
+  name: string;
+  parentId: string | null;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface DocumentItem {
   id: string;
   title: string;
   category: string;
+  folderId: string | null;
   content: string;
   tags: string[];
   pinned: boolean;
@@ -64,9 +74,21 @@ export function serializeMemo(memo: MemoHydrated): MemoItem {
   };
 }
 
+export function serializeDocumentFolder(folder: DocumentFolder): DocumentFolderItem {
+  return {
+    id: folder.id,
+    name: folder.name,
+    parentId: folder.parentId ?? null,
+    sortOrder: folder.sortOrder,
+    createdAt: new Date(folder.createdAt).toISOString(),
+    updatedAt: new Date(folder.updatedAt).toISOString(),
+  };
+}
+
 export function serializeDocument(doc: Document): DocumentItem {
   return {
     ...doc,
+    folderId: doc.folderId ?? null,
     createdAt: new Date(doc.createdAt).toISOString(),
     updatedAt: new Date(doc.updatedAt).toISOString(),
   };
@@ -127,20 +149,4 @@ export function buildTagTree(tagCounts: Array<{ tag: string; count: number }>): 
   return sumAndSort([...rootMap.values()]);
 }
 
-export async function uploadImageFile(
-  file: File,
-  entityType?: string,
-  entityId?: string,
-): Promise<MemoAttachment> {
-  const form = new FormData();
-  form.append("file", file);
-  if (entityType) form.append("entityType", entityType);
-  if (entityId) form.append("entityId", entityId);
-
-  const response = await fetch("/api/uploads", { method: "POST", body: form });
-  const payload = await response.json().catch(() => null);
-  if (!response.ok || !payload || payload.error) {
-    throw new Error(payload?.error?.message ?? "图片上传失败");
-  }
-  return payload.data as MemoAttachment;
-}
+export { uploadImageFile } from "@/lib/markdown-images";

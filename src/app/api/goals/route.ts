@@ -38,7 +38,8 @@ export async function POST(request: Request) {
         status: data.status,
         timeframe: data.timeframe ?? null,
         startDate: data.startDate ?? null,
-        targetDate: data.targetDate ?? null,
+        targetDate: data.isLongTerm ? null : (data.targetDate ?? null),
+        isLongTerm: data.isLongTerm,
         progress: data.status === "completed" ? 100 : data.progress,
         completedAt: data.status === "completed" ? new Date() : null,
       })

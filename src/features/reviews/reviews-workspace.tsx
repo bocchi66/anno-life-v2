@@ -10,15 +10,18 @@ import {
   Flame,
   Loader2,
   Plus,
+  RefreshCw,
   RotateCcw,
   Sparkles,
   Star,
   StickyNote,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { ReviewPeriodType } from "@/db/schema";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { useContextMenu } from "@/components/ui/context-menu";
+import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -49,9 +52,12 @@ export function ReviewsWorkspace({
   todayYmd: string;
 }) {
   const router = useRouter();
+  const { openContextMenu } = useContextMenu();
   const [reviews, setReviews] = useState<PeriodicReviewItem[]>(initialReviews);
   const [typeFilter, setTypeFilter] = useState<"all" | ReviewPeriodType>("all");
   const [quickBusy, setQuickBusy] = useState<ReviewPeriodType | null>(null);
+  const [deletingReview, setDeletingReview] = useState<PeriodicReviewItem | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   // Custom create dialog
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -107,6 +113,36 @@ export function ReviewsWorkspace({
       toast.error(error instanceof Error ? error.message : "创建复盘失败");
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function refreshReviewMetricsById(review: PeriodicReviewItem) {
+    try {
+      const updated = await apiFetch<PeriodicReviewItem>(
+        `/api/periodic-reviews/${review.id}/refresh-metrics`,
+        { method: "POST" },
+      );
+      setReviews((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      toast.success(`已刷新「${review.title}」的周期指标`);
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "刷新指标失败");
+    }
+  }
+
+  async function confirmDeleteReview() {
+    if (!deletingReview || deleteBusy) return;
+    setDeleteBusy(true);
+    try {
+      await apiFetch(`/api/periodic-reviews/${deletingReview.id}`, { method: "DELETE" });
+      setReviews((prev) => prev.filter((r) => r.id !== deletingReview.id));
+      setDeletingReview(null);
+      toast.success("复盘记录已删除");
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "删除复盘失败");
+    } finally {
+      setDeleteBusy(false);
     }
   }
 
@@ -209,6 +245,34 @@ export function ReviewsWorkspace({
               <Link
                 key={review.id}
                 href={`/reviews/${review.id}`}
+                onContextMenu={(e) => {
+                  openContextMenu(e, {
+                    title: review.title,
+                    subtitle: `${review.startDate} ~ ${review.endDate}`,
+                    items: [
+                      {
+                        type: "item",
+                        label: "打开编辑",
+                        icon: <ArrowUpRight />,
+                        onSelect: () => router.push(`/reviews/${review.id}`),
+                      },
+                      {
+                        type: "item",
+                        label: "刷新周期指标",
+                        icon: <RefreshCw />,
+                        onSelect: () => void refreshReviewMetricsById(review),
+                      },
+                      { type: "separator" },
+                      {
+                        type: "item",
+                        label: "删除复盘",
+                        icon: <Trash2 />,
+                        danger: true,
+                        onSelect: () => setDeletingReview(review),
+                      },
+                    ],
+                  });
+                }}
                 className="surface-card group flex flex-col justify-between p-5 transition-colors hover:border-line-strong"
               >
                 <div>
@@ -354,6 +418,16 @@ export function ReviewsWorkspace({
           </form>
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={Boolean(deletingReview)}
+        onOpenChange={(open) => {
+          if (!open && !deleteBusy) setDeletingReview(null);
+        }}
+        title={deletingReview ? `确认删除「${deletingReview.title}」？` : "确认删除复盘？"}
+        description="删除后该周期的复盘正文与指标快照将无法恢复。"
+        loading={deleteBusy}
+        onConfirm={() => void confirmDeleteReview()}
+      />
     </div>
   );
 }

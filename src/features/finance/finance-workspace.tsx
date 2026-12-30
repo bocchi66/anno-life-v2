@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   ChevronLeft,
   ChevronRight,
+  Copy,
   Edit3,
   FileSpreadsheet,
   PiggyBank,
@@ -17,6 +18,7 @@ import {
 import { toast } from "sonner";
 import type { FinanceTxType } from "@/db/schema";
 import { Button } from "@/components/ui/button";
+import { useContextMenu } from "@/components/ui/context-menu";
 import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -103,6 +105,7 @@ export function FinanceWorkspace({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const { openContextMenu } = useContextMenu();
   const currentMonthKey = todayYmd.slice(0, 7);
 
   const [rangeMode, setRangeMode] = useState<"month" | "custom" | "all">(initialRangeMode);
@@ -969,6 +972,41 @@ export function FinanceWorkspace({
               return (
                 <div
                   key={tx.id}
+                  onContextMenu={(e) => {
+                    const summaryTitle = tx.counterparty || tx.note || tx.category;
+                    const formattedAmount = `${meta.sign}${formatYuan(tx.amountCents)}`;
+                    openContextMenu(e, {
+                      title: `${summaryTitle} · ${formattedAmount}`,
+                      subtitle: `${tx.occurredOn} · ${tx.accountName}`,
+                      items: [
+                        {
+                          type: "item",
+                          label: "编辑流水",
+                          icon: <Edit3 />,
+                          onSelect: () => openEditTx(tx),
+                        },
+                        {
+                          type: "item",
+                          label: "复制金额与摘要",
+                          icon: <Copy />,
+                          onSelect: () => {
+                            void navigator.clipboard.writeText(
+                              `${tx.occurredOn} ${tx.category} ${summaryTitle} ${formattedAmount}`,
+                            );
+                            toast.success("已复制流水摘要");
+                          },
+                        },
+                        { type: "separator" },
+                        {
+                          type: "item",
+                          label: "删除流水",
+                          icon: <Trash2 />,
+                          danger: true,
+                          onSelect: () => setDeletingTx(tx),
+                        },
+                      ],
+                    });
+                  }}
                   className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-surface-2/40"
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-3">

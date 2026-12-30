@@ -2,15 +2,14 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { Ban, PenLine, SquarePen, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { MarkdownContent } from "@/components/markdown-content";
 import { apiFetch, jsonBody } from "@/lib/client-api";
 import { Button } from "@/components/ui/button";
-import { Textarea, Input } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { Label } from "@/components/ui/label";
+import { TaskMarkdownEditor } from "@/features/tasks/task-markdown-editor";
 import { formatDate } from "@/lib/utils";
 import type { Review } from "@/db/schema";
 
@@ -126,11 +125,15 @@ export function ReviewSection({
             placeholder="标题（可选）"
             className="border-0 border-b border-line bg-transparent px-0 focus-visible:ring-0"
           />
-          <Textarea
+          <TaskMarkdownEditor
             value={body}
-            onChange={(event) => setBody(event.target.value)}
-            placeholder="支持 Markdown。写下你的观后感、游戏感想、读书笔记…"
-            className="min-h-40 border-0 bg-transparent px-0 focus-visible:ring-0"
+            onChange={setBody}
+            initialMode="edit"
+            rows={6}
+            minHeightClass="min-h-40"
+            entityType="entry_review"
+            entityId={entryId}
+            placeholder="支持 Markdown、粘贴或拖拽上传图片。写下你的观后感、游戏感想、读书笔记…"
           />
           <div className="flex items-center justify-between">
             <label className="flex items-center gap-2 text-xs text-muted">
@@ -203,17 +206,15 @@ export function ReviewSection({
                     placeholder="标题（可选）"
                     className="border-0 border-b border-line bg-transparent px-0 focus-visible:ring-0"
                   />
-                  <Textarea
+                  <TaskMarkdownEditor
                     value={editBody}
-                    onChange={(event) => setEditBody(event.target.value)}
-                    onKeyDown={(event) => {
-                      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-                        event.preventDefault();
-                        void saveEdit(review.id);
-                      }
-                    }}
-                    placeholder="支持 Markdown。"
-                    className="min-h-40 border-0 bg-transparent px-0 focus-visible:ring-0"
+                    onChange={setEditBody}
+                    initialMode="edit"
+                    rows={6}
+                    minHeightClass="min-h-40"
+                    entityType="entry_review"
+                    entityId={entryId}
+                    placeholder="支持 Markdown、粘贴或拖拽上传图片。"
                   />
                   <div className="flex items-center justify-between gap-3">
                     <label className="flex items-center gap-2 text-xs text-muted">
@@ -243,7 +244,7 @@ export function ReviewSection({
                 </button>
               ) : (
                 <div className="markdown mt-3">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{review.body}</ReactMarkdown>
+                  <MarkdownContent content={review.body} />
                 </div>
               )}
             </article>

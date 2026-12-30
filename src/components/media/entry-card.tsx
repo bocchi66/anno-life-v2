@@ -1,12 +1,19 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import { Check } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowUpRight, Check, Copy, Heart, HeartOff, Trash2, X } from "lucide-react";
+import { toast } from "sonner";
+import type { EntryStatus } from "@/db/schema";
 import { Cover } from "@/components/media/cover";
 import { Rating } from "@/components/media/rating";
 import { StatusSelect } from "@/components/media/status";
 import { EpisodePlusButton, FavoriteButton } from "@/components/media/quick-actions";
+import { useContextMenu } from "@/components/ui/context-menu";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
+import { apiFetch, jsonBody } from "@/lib/client-api";
 import { TYPE_META, entryDetailHref, isBookType, sectionOf } from "@/lib/media";
 import { cn, formatHours } from "@/lib/utils";
 import type { LibraryEntry } from "@/lib/library";
@@ -27,16 +34,160 @@ export function coverSourcesFor(item: LibraryEntry["item"]) {
   return [item.coverUrl];
 }
 
+function useEntryContextActions({
+  entry,
+  selectable,
+  selected,
+  onToggle,
+  onRemoveFromCollection,
+}: {
+  entry: LibraryEntry;
+  selectable: boolean;
+  selected: boolean;
+  onToggle?: () => void;
+  onRemoveFromCollection?: () => void;
+}) {
+  const router = useRouter();
+  const { openContextMenu } = useContextMenu();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const { item, entry: record } = entry;
+  const section = sectionOf(item.type);
+  const href = entryDetailHref(section.key, item.id);
+
+  async function patchEntry(patch: { favorite?: boolean; status?: EntryStatus }, successMsg: string) {
+    try {
+      await apiFetch(`/api/entries/${record.id}`, {
+        method: "PATCH",
+        ...jsonBody(patch),
+      });
+      toast.success(successMsg);
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "更新失败");
+    }
+  }
+
+  async function confirmRemoveEntry() {
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      await apiFetch(`/api/entries/${record.id}`, { method: "DELETE" });
+      setConfirmDelete(false);
+      toast.success(`已删除「${item.title}」`);
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "删除失败");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  function handleContextMenu(event: React.MouseEvent) {
+    openContextMenu(event, {
+      title: item.title,
+      subtitle: `${TYPE_META[item.type].label}${item.year ? ` · ${item.year}` : ""}`,
+      items: [
+        {
+          type: "item",
+          label: "打开详情页",
+          icon: <ArrowUpRight />,
+          onSelect: () => router.push(href),
+        },
+        ...(selectable && onToggle
+          ? [
+              {
+                type: "item" as const,
+                label: selected ? "取消选择" : "选择此项",
+                icon: <Check />,
+                onSelect: onToggle,
+              },
+            ]
+          : []),
+        {
+          type: "item",
+          label: record.favorite ? "取消收藏" : "加入收藏",
+          icon: record.favorite ? <HeartOff /> : <Heart />,
+          onSelect: () =>
+            void patchEntry(
+              { favorite: !record.favorite },
+              record.favorite ? "已取消收藏" : "已加入收藏",
+            ),
+        },
+        {
+          type: "pills",
+          label: "状态切换",
+          options: section.statuses.map((st) => ({
+            value: st,
+            label: section.statusLabels[st] ?? st,
+            active: record.status === st,
+            onSelect: () => {
+              if (record.status !== st) {
+                void patchEntry({ status: st }, `已设为「${section.statusLabels[st] ?? st}」`);
+              }
+            },
+          })),
+        },
+        ...(onRemoveFromCollection
+          ? [
+              {
+                type: "item" as const,
+                label: "从片单移除",
+                icon: <X />,
+                onSelect: onRemoveFromCollection,
+              },
+            ]
+          : []),
+        {
+          type: "item",
+          label: "复制标题",
+          icon: <Copy />,
+          onSelect: () => {
+            void navigator.clipboard.writeText(item.title);
+            toast.success("已复制作品标题");
+          },
+        },
+        { type: "separator" },
+        {
+          type: "item",
+          label: "删除档案",
+          icon: <Trash2 />,
+          danger: true,
+          onSelect: () => setConfirmDelete(true),
+        },
+      ],
+    });
+  }
+
+  const deleteDialog = confirmDelete ? (
+    <ConfirmDialog
+      open={confirmDelete}
+      onOpenChange={(open) => {
+        if (!open && !deleting) setConfirmDelete(false);
+      }}
+      title={`确认删除档案「${item.title}」？`}
+      description="删除后该条目的评分、进度与观影/阅读日志会一并移除。"
+      loading={deleting}
+      onConfirm={() => void confirmRemoveEntry()}
+    />
+  ) : null;
+
+  return { handleContextMenu, deleteDialog };
+}
+
 export function EntryCard({
   entry,
   selectable = false,
   selected = false,
   onToggle,
+  onRemoveFromCollection,
 }: {
   entry: LibraryEntry;
   selectable?: boolean;
   selected?: boolean;
   onToggle?: () => void;
+  onRemoveFromCollection?: () => void;
 }) {
   const { item, entry: record, videoDetail, bookDetail, gameDetail } = entry;
   const section = sectionOf(item.type);
@@ -44,9 +195,17 @@ export function EntryCard({
   const total = record.progressTotal ?? videoDetail?.episodesCount ?? bookDetail?.pageCount ?? null;
   const progressPct =
     record.progress && total ? Math.min(100, Math.round((record.progress / total) * 100)) : null;
+  const { handleContextMenu, deleteDialog } = useEntryContextActions({
+    entry,
+    selectable,
+    selected,
+    onToggle,
+    onRemoveFromCollection,
+  });
 
   return (
-    <article className="group relative min-w-0">
+    <>
+      <article onContextMenu={handleContextMenu} className="group relative min-w-0">
       {selectable ? (
         <>
           <button
@@ -146,6 +305,8 @@ export function EntryCard({
         </div>
       </div>
     </article>
+      {deleteDialog}
+    </>
   );
 }
 
@@ -154,11 +315,13 @@ export function EntryRow({
   selectable = false,
   selected = false,
   onToggle,
+  onRemoveFromCollection,
 }: {
   entry: LibraryEntry;
   selectable?: boolean;
   selected?: boolean;
   onToggle?: () => void;
+  onRemoveFromCollection?: () => void;
 }) {
   const { item, entry: record, videoDetail, bookDetail, gameDetail } = entry;
   const section = sectionOf(item.type);
@@ -166,14 +329,23 @@ export function EntryRow({
   const total = record.progressTotal ?? videoDetail?.episodesCount ?? bookDetail?.pageCount ?? null;
   const progressPct = record.progress && total ? Math.min(100, Math.round((record.progress / total) * 100)) : 0;
   const isVideo = item.type !== "game" && !isBookType(item.type);
+  const { handleContextMenu, deleteDialog } = useEntryContextActions({
+    entry,
+    selectable,
+    selected,
+    onToggle,
+    onRemoveFromCollection,
+  });
 
   return (
-    <div
-      className={cn(
-        "group relative flex items-center gap-4 border-b border-line px-2 py-3 transition-colors hover:bg-surface-2/50",
-        selected && "bg-[color-mix(in_srgb,var(--section)_8%,transparent)]",
-      )}
-    >
+    <>
+      <div
+        onContextMenu={handleContextMenu}
+        className={cn(
+          "group relative flex items-center gap-4 border-b border-line px-2 py-3 transition-colors hover:bg-surface-2/50",
+          selected && "bg-[color-mix(in_srgb,var(--section)_8%,transparent)]",
+        )}
+      >
       {selectable ? (
         <button
           type="button"
@@ -256,5 +428,7 @@ export function EntryRow({
         ) : null}
       </div>
     </div>
+      {deleteDialog}
+    </>
   );
 }

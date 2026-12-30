@@ -512,7 +512,9 @@ export function AppShell({
         <div
           className={cn(
             "mx-auto w-full px-4 pb-16 pt-6 sm:px-8 lg:pt-10",
-            pathname.startsWith("/tasks") || pathname.startsWith("/calendar")
+            pathname.startsWith("/tasks") ||
+            pathname.startsWith("/calendar") ||
+            pathname.startsWith("/memos/docs")
               ? "max-w-[1920px] lg:px-8"
               : "max-w-[1560px] lg:px-12",
           )}

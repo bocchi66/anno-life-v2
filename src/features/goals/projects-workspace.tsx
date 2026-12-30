@@ -11,12 +11,14 @@ import {
   LayoutGrid,
   Plus,
   Target,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { ProjectStatus } from "@/db/schema";
 import { MarkdownContent } from "@/components/markdown-content";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { useContextMenu } from "@/components/ui/context-menu";
+import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 
 const TaskMarkdownEditor = dynamic(
@@ -36,6 +38,7 @@ import { cn } from "@/lib/utils";
 import {
   AREA_COLOR_PRESETS,
   PROJECT_STATUS_META,
+  formatGoalProjectDateRange,
   type FocusAreaItem,
   type GoalItem,
   type ProjectItem,
@@ -55,7 +58,10 @@ export function ProjectsWorkspace({
   initialGoalId?: string;
 }) {
   const router = useRouter();
+  const { openContextMenu } = useContextMenu();
   const [projects, setProjects] = useState<ProjectItem[]>(initialProjects);
+  const [deletingProject, setDeletingProject] = useState<ProjectItem | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [viewMode, setViewMode] = useState<"grid" | "board">("grid");
   const [areaFilter, setAreaFilter] = useState("");
   const [goalFilter, setGoalFilter] = useState(initialGoalId ?? "");
@@ -70,6 +76,7 @@ export function ProjectsWorkspace({
   const [color, setColor] = useState<string>("#007AFF");
   const [startDate, setStartDate] = useState("");
   const [dueDate, setDueDate] = useState("");
+  const [isLongTerm, setIsLongTerm] = useState(false);
   const [creating, setCreating] = useState(false);
 
   const visibleProjects = useMemo(() => {
@@ -96,13 +103,17 @@ export function ProjectsWorkspace({
           status,
           color,
           startDate: startDate || null,
-          dueDate: dueDate || null,
+          dueDate: isLongTerm ? null : dueDate || null,
+          isLongTerm,
         }),
       });
       setProjects((prev) => [created, ...prev]);
       setCreateOpen(false);
       setTitle("");
       setDescription("");
+      setStartDate("");
+      setDueDate("");
+      setIsLongTerm(false);
       toast.success("项目已创建");
       router.refresh();
     } catch (error) {
@@ -128,6 +139,56 @@ export function ProjectsWorkspace({
       setProjects(prev);
       toast.error(error instanceof Error ? error.message : "更新状态失败");
     }
+  }
+
+  async function confirmDeleteProject() {
+    if (!deletingProject || deleteBusy) return;
+    setDeleteBusy(true);
+    try {
+      await apiFetch(`/api/projects/${deletingProject.id}`, { method: "DELETE" });
+      setProjects((curr) => curr.filter((p) => p.id !== deletingProject.id));
+      setDeletingProject(null);
+      toast.success("项目已删除");
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "删除项目失败");
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  function handleProjectContextMenu(event: React.MouseEvent, project: ProjectItem) {
+    openContextMenu(event, {
+      title: project.title,
+      items: [
+        {
+          type: "item",
+          label: "打开项目详情",
+          icon: <ArrowUpRight />,
+          onSelect: () => router.push(`/projects/${project.id}`),
+        },
+        {
+          type: "pills",
+          label: "状态切换",
+          options: BOARD_COLUMNS.map((st) => ({
+            value: st,
+            label: PROJECT_STATUS_META[st].label,
+            active: project.status === st,
+            onSelect: () => {
+              if (project.status !== st) void changeStatus(project.id, st);
+            },
+          })),
+        },
+        { type: "separator" },
+        {
+          type: "item",
+          label: "删除项目",
+          icon: <Trash2 />,
+          danger: true,
+          onSelect: () => setDeletingProject(project),
+        },
+      ],
+    });
   }
 
   return (
@@ -209,10 +270,66 @@ export function ProjectsWorkspace({
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {visibleProjects.map((project) => {
             const meta = PROJECT_STATUS_META[project.status];
-            return (
+            const dateRangeLabel = formatGoalProjectDateRange(
+              project.startDate,
+              project.dueDate,
+              project.isLongTerm,
+            );
+            async function confirmDeleteProject() {
+    if (!deletingProject || deleteBusy) return;
+    setDeleteBusy(true);
+    try {
+      await apiFetch(`/api/projects/${deletingProject.id}`, { method: "DELETE" });
+      setProjects((curr) => curr.filter((p) => p.id !== deletingProject.id));
+      setDeletingProject(null);
+      toast.success("项目已删除");
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "删除项目失败");
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  function handleProjectContextMenu(event: React.MouseEvent, project: ProjectItem) {
+    openContextMenu(event, {
+      title: project.title,
+      items: [
+        {
+          type: "item",
+          label: "打开项目详情",
+          icon: <ArrowUpRight />,
+          onSelect: () => router.push(`/projects/${project.id}`),
+        },
+        {
+          type: "pills",
+          label: "状态切换",
+          options: BOARD_COLUMNS.map((st) => ({
+            value: st,
+            label: PROJECT_STATUS_META[st].label,
+            active: project.status === st,
+            onSelect: () => {
+              if (project.status !== st) void changeStatus(project.id, st);
+            },
+          })),
+        },
+        { type: "separator" },
+        {
+          type: "item",
+          label: "删除项目",
+          icon: <Trash2 />,
+          danger: true,
+          onSelect: () => setDeletingProject(project),
+        },
+      ],
+    });
+  }
+
+  return (
               <Link
                 key={project.id}
                 href={`/projects/${project.id}`}
+                onContextMenu={(e) => handleProjectContextMenu(e, project)}
                 className="surface-card group flex flex-col justify-between p-5 transition-colors hover:border-line-strong"
               >
                 <div>
@@ -271,13 +388,14 @@ export function ProjectsWorkspace({
                     </span>
                   </div>
                   <Progress value={project.taskStats.progress} max={100} />
-                  {(project.startDate || project.dueDate) ? (
-                    <p className="font-mono text-[11px] text-muted">
-                      {project.startDate && project.dueDate
-                        ? `${project.startDate} → ${project.dueDate}`
-                        : project.dueDate
-                          ? `截止 ${project.dueDate}`
-                          : `开始 ${project.startDate}`}
+                  {dateRangeLabel ? (
+                    <p
+                      className={cn(
+                        "text-[11px] tabular-nums",
+                        project.isLongTerm ? "font-medium text-[var(--accent)]" : "text-muted",
+                      )}
+                    >
+                      {dateRangeLabel}
                     </p>
                   ) : null}
                 </div>
@@ -292,7 +410,57 @@ export function ProjectsWorkspace({
             const isOver = dragOverCol === colStatus;
             const meta = PROJECT_STATUS_META[colStatus];
 
-            return (
+            async function confirmDeleteProject() {
+    if (!deletingProject || deleteBusy) return;
+    setDeleteBusy(true);
+    try {
+      await apiFetch(`/api/projects/${deletingProject.id}`, { method: "DELETE" });
+      setProjects((curr) => curr.filter((p) => p.id !== deletingProject.id));
+      setDeletingProject(null);
+      toast.success("项目已删除");
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "删除项目失败");
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  function handleProjectContextMenu(event: React.MouseEvent, project: ProjectItem) {
+    openContextMenu(event, {
+      title: project.title,
+      items: [
+        {
+          type: "item",
+          label: "打开项目详情",
+          icon: <ArrowUpRight />,
+          onSelect: () => router.push(`/projects/${project.id}`),
+        },
+        {
+          type: "pills",
+          label: "状态切换",
+          options: BOARD_COLUMNS.map((st) => ({
+            value: st,
+            label: PROJECT_STATUS_META[st].label,
+            active: project.status === st,
+            onSelect: () => {
+              if (project.status !== st) void changeStatus(project.id, st);
+            },
+          })),
+        },
+        { type: "separator" },
+        {
+          type: "item",
+          label: "删除项目",
+          icon: <Trash2 />,
+          danger: true,
+          onSelect: () => setDeletingProject(project),
+        },
+      ],
+    });
+  }
+
+  return (
               <section
                 key={colStatus}
                 onDragOver={(e) => {
@@ -323,35 +491,101 @@ export function ProjectsWorkspace({
                 </header>
 
                 <ul className="mt-3 flex-1 space-y-2.5">
-                  {colProjects.map((project) => (
+                  {colProjects.map((project) => {
+                    const boardDateLabel = formatGoalProjectDateRange(
+                      project.startDate,
+                      project.dueDate,
+                      project.isLongTerm,
+                    );
+                    async function confirmDeleteProject() {
+    if (!deletingProject || deleteBusy) return;
+    setDeleteBusy(true);
+    try {
+      await apiFetch(`/api/projects/${deletingProject.id}`, { method: "DELETE" });
+      setProjects((curr) => curr.filter((p) => p.id !== deletingProject.id));
+      setDeletingProject(null);
+      toast.success("项目已删除");
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "删除项目失败");
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  function handleProjectContextMenu(event: React.MouseEvent, project: ProjectItem) {
+    openContextMenu(event, {
+      title: project.title,
+      items: [
+        {
+          type: "item",
+          label: "打开项目详情",
+          icon: <ArrowUpRight />,
+          onSelect: () => router.push(`/projects/${project.id}`),
+        },
+        {
+          type: "pills",
+          label: "状态切换",
+          options: BOARD_COLUMNS.map((st) => ({
+            value: st,
+            label: PROJECT_STATUS_META[st].label,
+            active: project.status === st,
+            onSelect: () => {
+              if (project.status !== st) void changeStatus(project.id, st);
+            },
+          })),
+        },
+        { type: "separator" },
+        {
+          type: "item",
+          label: "删除项目",
+          icon: <Trash2 />,
+          danger: true,
+          onSelect: () => setDeletingProject(project),
+        },
+      ],
+    });
+  }
+
+  return (
                     <li
                       key={project.id}
                       draggable
                       onDragStart={(e) => e.dataTransfer.setData("text/project-id", project.id)}
+                      onContextMenu={(e) => handleProjectContextMenu(e, project)}
                     >
                       <Link
                         href={`/projects/${project.id}`}
                         className="block space-y-2 rounded-xl border border-line bg-surface-2/40 p-3 transition-colors hover:border-line-strong"
                       >
-                        <div className="flex items-center gap-2">
-                          <span
-                            className="size-2 shrink-0 rounded-full"
-                            style={{ backgroundColor: project.color }}
-                          />
-                          <span className="truncate text-sm font-medium text-ink">
-                            {project.title}
-                          </span>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span
+                              className="size-2 shrink-0 rounded-full"
+                              style={{ backgroundColor: project.color }}
+                            />
+                            <span className="truncate text-sm font-medium text-ink">
+                              {project.title}
+                            </span>
+                          </div>
+                          {project.isLongTerm ? (
+                            <span className="shrink-0 rounded-full border border-[var(--primitive-info-border)] bg-[var(--primitive-info-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
+                              长期
+                            </span>
+                          ) : null}
                         </div>
                         <Progress value={project.taskStats.progress} max={100} />
-                        <div className="flex items-center justify-between font-mono text-[11px] text-muted">
+                        <div className="flex items-center justify-between text-[11px] tabular-nums text-muted">
                           <span>
                             {project.taskStats.done}/{project.taskStats.total} 项
+                            {boardDateLabel && !project.isLongTerm ? ` · ${boardDateLabel}` : ""}
                           </span>
                           <span>{project.taskStats.progress}%</span>
                         </div>
                       </Link>
                     </li>
-                  ))}
+                    );
+                  })}
                   {colProjects.length === 0 ? (
                     <li className="py-10 text-center text-xs text-muted">拖拽项目卡片到此处</li>
                   ) : null}
@@ -426,21 +660,46 @@ export function ProjectsWorkspace({
                   onChange={(e) => {
                     const v = e.target.value;
                     setStartDate(v);
-                    if (v && dueDate && v > dueDate) setDueDate(v);
+                    if (!isLongTerm && v && dueDate && v > dueDate) setDueDate(v);
                   }}
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>截止日期</Label>
-                <Input
-                  type="date"
-                  value={dueDate}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setDueDate(v);
-                    if (v && startDate && v < startDate) setStartDate(v);
-                  }}
-                />
+                <div className="flex items-center justify-between gap-2">
+                  <Label>截止日期</Label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !isLongTerm;
+                      setIsLongTerm(next);
+                      if (next) setDueDate("");
+                    }}
+                    aria-pressed={isLongTerm}
+                    className={cn(
+                      "rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                      isLongTerm
+                        ? "border-[var(--accent)] bg-[var(--primitive-info-surface)] text-[var(--accent)]"
+                        : "border-line bg-surface-2/60 text-muted hover:text-ink",
+                    )}
+                  >
+                    长期
+                  </button>
+                </div>
+                {isLongTerm ? (
+                  <div className="flex h-9 items-center justify-center rounded-xl border border-dashed border-[var(--primitive-info-border)] bg-[var(--primitive-info-surface)]/45 px-3 text-xs font-medium text-[var(--accent)]">
+                    长期进行（无固定截止日）
+                  </div>
+                ) : (
+                  <Input
+                    type="date"
+                    value={dueDate}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setDueDate(v);
+                      if (v && startDate && v < startDate) setStartDate(v);
+                    }}
+                  />
+                )}
               </div>
             </div>
 
@@ -472,7 +731,8 @@ export function ProjectsWorkspace({
                 initialMode="edit"
                 rows={5}
                 minHeightClass="min-h-[120px]"
-                placeholder="写下目标产出、验收标准或参考资料（支持 Markdown）…"
+                entityType="project"
+                placeholder="写下目标产出、验收标准或参考资料（支持 Markdown、粘贴或拖拽图片）…"
               />
             </div>
 
@@ -498,6 +758,17 @@ export function ProjectsWorkspace({
           </form>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(deletingProject)}
+        onOpenChange={(open) => {
+          if (!open && !deleteBusy) setDeletingProject(null);
+        }}
+        title={deletingProject ? `确认删除项目「${deletingProject.title}」？` : "确认删除项目？"}
+        description="关联待办将保留并解除项目关联，项目本身不可恢复。"
+        loading={deleteBusy}
+        onConfirm={() => void confirmDeleteProject()}
+      />
     </div>
   );
 }

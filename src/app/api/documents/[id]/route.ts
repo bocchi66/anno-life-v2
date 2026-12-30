@@ -1,6 +1,10 @@
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { fail, handleRouteError, ok, readJson } from "@/lib/api";
+import {
+  DocFolderError,
+  resolveDocumentCategoryForFolder,
+} from "@/lib/doc-folders-server";
 import { getDocumentById } from "@/lib/memos";
 import { deleteUploadById } from "@/lib/uploads";
 import { documentUpdateSchema, isUuid } from "@/lib/validation";
@@ -31,11 +35,17 @@ export async function PATCH(
     const data = documentUpdateSchema.parse(raw);
 
     const db = await getDb();
+    const resolvedCategory =
+      data.folderId !== undefined
+        ? await resolveDocumentCategoryForFolder(data.folderId, db)
+        : data.category;
+
     const [updated] = await db
       .update(schema.documents)
       .set({
         ...(data.title !== undefined ? { title: data.title } : {}),
-        ...(data.category !== undefined ? { category: data.category } : {}),
+        ...(resolvedCategory !== undefined ? { category: resolvedCategory } : {}),
+        ...(data.folderId !== undefined ? { folderId: data.folderId } : {}),
         ...(data.content !== undefined ? { content: data.content } : {}),
         ...(data.tags !== undefined ? { tags: data.tags } : {}),
         ...(data.pinned !== undefined ? { pinned: data.pinned } : {}),
@@ -48,6 +58,9 @@ export async function PATCH(
     if (!updated) return fail("NOT_FOUND", "文档不存在", 404);
     return ok(updated);
   } catch (error) {
+    if (error instanceof DocFolderError) {
+      return fail(error.code, error.message, error.status);
+    }
     return handleRouteError(error);
   }
 }

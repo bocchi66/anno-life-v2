@@ -8,9 +8,9 @@
 
 Anon Life 是一个单用户的全栈 Web 应用，没有注册、没有社交、没有多用户维度：
 
-- **工作台总览 & `⌘K` 全局命令面板**：统一 15 模块矩阵、今日聚焦看板与跨模块实时检索（任务、备忘录、长文档、目标、项目、习惯、财务、物品、奖品与兴趣条目）；侧边栏分为「日常 · 成长 · 生活管理 · 回望与统计」四组（支持全局骨架屏过渡、悬停按需预取与即时高亮反馈），并支持在设置中自定义工作台名称、默认首页与各模块显隐。
-- **行动与知识（M1）**：Notion 风格日程待办（月 / 周 / 日视图、多日跨度、边缘拖拽调整起止日期、单格溢出就地自适应展开、右键菜单删除、Markdown 详情与自定义多选类型），并支持日历自定义设置（标签显隐、默认展开、宽高、周末浅绿区分等样式、字体大小、着色方式与每周起始日）；Memos 碎片流（自适应输入、正文 `#标签` 高亮与标签树、日历筛选、50 条分页加载、Markdown、双向关联、图片附件）与自定义分类长文档工作区；Personal API Tokens（`anon_pat_*`）与 `/api/v1/*` 外部写入接口。
-- **长期成长（M2）**：专注领域管理（支持在线编辑与删除）、支持 Markdown 说明的 OKR 目标 / 关键结果与项目管理、每日 / 每周 / 每月习惯打卡与近 12 周热力图、周 / 月 / 季 / 年度周期复盘（支持一键汇总对应周期真实业务数据）。
+- **工作台总览 & `⌘K` 全局命令面板 & 全局右键菜单**：统一 15 模块矩阵、今日聚焦看板与跨模块实时检索（任务、备忘录、长文档、目标、项目、习惯、财务、物品、奖品与兴趣条目）；侧边栏分为「日常 · 成长 · 生活管理 · 回望与统计」四组（支持全局骨架屏过渡、悬停按需预取与即时高亮反馈），并支持在设置中自定义工作台名称、默认首页与各模块显隐。全站禁用浏览器原生右键菜单（输入框/编辑器、选中文本及 `Shift+右键` 自动保留原生复制粘贴与调试），并为全站核心模块条目统一接入自定义快捷右键菜单。
+- **行动与知识（M1）**：Notion 风格日程待办（月 / 周 / 日视图、多日跨度、边缘拖拽调整起止日期、单格溢出就地自适应展开、右键菜单完成/优先级 `P1–P4`/安排到今天/日历格新建/删除、Markdown 详情与自定义多选类型），并支持日历自定义设置（标签显隐、默认展开、宽高、周末浅绿区分等样式、字体大小、着色方式与每周起始日）；Memos 碎片流（自适应输入、正文 `#标签` 高亮与标签树右键管理、日历筛选、50 条分页加载、Markdown、双向关联、点击/粘贴/拖拽图片上传）与专业长文档工作区（Obsidian 风格多级嵌套文件夹树与拖拽移动、安全移出/级联删除、胶囊标签与标签筛选、格式工具栏、`/` 斜杠块命令、智能缩进与回车、章节大纲跳转、专注模式、5 套文档模板与底部统计栏）；全站 Markdown 编辑器均支持上传/粘贴/拖拽图片与灯箱预览；Personal API Tokens（`anon_pat_*`）与 `/api/v1/*` 外部写入接口。
+- **长期成长（M2）**：专注领域管理（支持在线编辑与删除）、支持 Markdown 说明（含图片上传）与「长期」截止期限切换的 OKR 目标 / 关键结果与项目管理、每日 / 每周 / 每月习惯打卡与近 12 周热力图、周 / 月 / 季 / 年度周期复盘（支持一键汇总对应周期真实业务数据，正文支持 Markdown 图片上传）。
 - **生活管理与游戏化（M3）**：财务收支记账与月度预算（支持微信 `.xlsx` / `.csv` 与支付宝 `.csv` 导入、外部账单分类智能映射、自动去重、任意时间段统计、自适应收支趋势与自定义账户/分类管理）、物品台账（支持自定义类型/分类/当前状态及日均持有成本核算）、身体指标与运动日志（内置 12 项预设动作）、番茄专注计时 + 自定义金币发放规则（每分钟金币数、起发门槛时长与提前结算比例）+ 金币账本 + 个人奖励商店。
 - **全站回望与统计（人生日历 / 时间线 / 统计与年度报告）**：
   - **人生日历（`/calendar`）**：宽屏月历聚合全系统与兴趣档案每日足迹，支持独立自定义设置（宽高/样式/字体/角标/每周起始日）与同日同作品兴趣条目合并，点击日期滑出右侧详情抽屉查看完整记录。
@@ -73,7 +73,7 @@ Anon Life 是一个单用户的全栈 Web 应用，没有注册、没有社交�
 | 图表 | Recharts（客户端按需动态加载） |
 | 认证 | 单管理员密码 + HMAC 签名 Cookie（scrypt 哈希、`session_version` 即时吊销旧会话、AES-256-GCM 加密 API Key）+ 作用域受控 Personal API Token（`anon_pat_*`） |
 | 后台任务 | 进程内任务队列 + 每小时调度器 |
-| 测试 | Vitest（单元与集成，42 个测试文件 / 174 项用例）+ Playwright Core（29 路由端到端冒烟） |
+| 测试 | Vitest（单元与集成，46 个测试文件 / 187 项用例）+ Playwright Core（29 路由端到端冒烟） |
 
 ### 组件库
 
@@ -95,7 +95,7 @@ pnpm dev            # http://localhost:3100
 首次打开会跳转到 `/login`，默认密码是 **`anonlife`**，登录后请在「设置 → 账号与安全」中修改。
 
 **零配置数据库**：默认使用 PGlite，数据保存在 `./.data/pglite`，无需安装 PostgreSQL。
-第一次启动时会自动执行 `drizzle/` 下的幂等手写 SQL 迁移（`0000 ~ 0010`）。
+第一次启动时会自动执行 `drizzle/` 下的幂等手写 SQL 迁移（`0000 ~ 0012`）。
 
 想要一份兴趣档案演示数据（23 个作品、日志、片单，封面来自真实数据源）：
 
@@ -184,11 +184,11 @@ docker compose pull && docker compose up -d
 | 分组 | 路由 | 说明 |
 | --- | --- | --- |
 | 日常 | `/` | 今日总览：15 模块矩阵、今日待办、习惯打卡与 Memos 速览 |
-| 日常 | `/tasks` | 日历待办：月 / 周 / 日日历（跨天任务、边缘拖拽改期、溢出就地展开、右键删除、Markdown 与自定义多选类型、样式宽高自定义）、列表、看板、回收站、重复任务与子任务 |
-| 日常 | `/memos` | Memos 笔记：自适应输入、正文 `#标签` 高亮、日历与热力筛选、标签树、Markdown 编辑器、图片附件、双向关联与分页流 |
-| 日常 | `/memos/docs` | 长文档工作区：自定义文档分类、文档目录、自动防抖保存与离线保护、附件上传 |
-| 成长 | `/goals` | 目标 OKR：专注领域增删改、年度 / 季度目标（Markdown 说明）与关键结果（KR）进度追踪 |
-| 成长 | `/projects` | 我的项目：项目状态流转、Markdown 说明、里程碑进度与关联任务 |
+| 日常 | `/tasks` | 日历待办：月 / 周 / 日日历（跨天任务、边缘拖拽改期、溢出就地展开、右键快捷切换优先级/安排到今天/日历格新建/删除、Markdown 图片上传与自定义多选类型、样式宽高自定义）、列表、看板、回收站、重复任务与子任务 |
+| 日常 | `/memos` | Memos 笔记：自适应输入、正文 `#标签` 高亮、日历与热力筛选、标签树与卡片右键菜单、Markdown 编辑器、拖拽/粘贴图片上传、双向关联与分页流 |
+| 日常 | `/memos/docs` | 长文档工作区：Obsidian 风格多级嵌套文件夹树（拖拽归类、安全移出/级联删除）、胶囊标签与标签筛选、格式工具栏、`/` 斜杠块命令、右侧章节大纲、专注模式、5 套模板、自动防抖保存与 Markdown 图片上传 |
+| 成长 | `/goals` | 目标 OKR：专注领域增删改、年度 / 季度 / 长期目标（Markdown 图文说明）与关键结果（KR）进度追踪 |
+| 成长 | `/projects` | 我的项目：项目状态流转、支持「长期」期限与 Markdown 图文说明、看板/卡片右键菜单、里程碑进度与关联任务 |
 | 成长 | `/habits` | 习惯打卡：每日 / 每周 / 每月习惯打卡、达成率胶囊统计与近 12 周热力图 |
 | 生活管理 | `/finance` | 财务账户：收支流水、任意时间段统计、自定义账户与分类管理、预算告警、微信 `.xlsx` / `.csv` 与支付宝 `.csv` 导入及分类映射 |
 | 生活管理 | `/assets` | 物品账户：自定义资产类型 / 分类 / 当前状态、持有天数与日均使用成本折旧核算 |
@@ -200,6 +200,8 @@ docker compose pull && docker compose up -d
 | 回望与统计 | `/stats` · `/stats/[year]` | 全站数据统计与年度人生报告：8 维度年度趋势、活跃热力图、一键「隐藏金额」隐私脱敏与打印导出 PDF |
 | 回望与统计 | `/reviews` | 周期复盘：周 / 月 / 季 / 年度复盘，支持一键汇总对应周期真实业务数据 |
 | 系统 | `/settings` | 系统设置：通用偏好、模块显隐、兴趣档案数据源、已关联账号、API Token、同步策略、主题、密码安全、分库 / 全量导出 |
+
+> 全站工作台与兴趣档案的所有核心条目（含首页总览、人生日历、目标/项目、习惯、复盘、财务流水、物品台账、金币商店、健康训练、兴趣档案作品卡片与片单）均已接入统一自定义右键菜单。
 
 ### 兴趣档案路由（`/archive/*`，含顶部统一横向子导航）
 
@@ -259,7 +261,7 @@ src/
 ├─ jobs/                                  # 进程内任务、每小时同步调度器
 └─ lib/                                   # 业务服务、RYOW 缓存（perf-cache）、全站时间线与统计聚合、鉴权与校验
 docs/                                     # M1–M3 设计文档（workbench-m1~m3-design.md）与界面截图
-drizzle/                                  # 幂等 SQL 迁移（0000 ~ 0010，含 0009_perf_indexes.sql 与 0010_asset_custom_fields.sql）
+drizzle/                                  # 幂等 SQL 迁移（0000 ~ 0012，含 0011_goal_project_long_term.sql 与 0012_document_folders.sql）
 scripts/                                  # seed / hash-password / perf-bench / smoke
 ```
 
@@ -280,7 +282,7 @@ scripts/                                  # seed / hash-password / perf-bench / 
 - **工作台（M1–M3）**
   - `GET/POST /api/tasks`、`GET/PATCH/DELETE /api/tasks/:id`、`POST/PATCH/DELETE /api/tasks/:id/subtasks(/:subtaskId)`、`GET/PUT /api/tasks/categories`、`GET/PUT /api/tasks/calendar-prefs`
   - `GET/POST /api/memos`、`GET/PATCH/DELETE /api/memos/:id`、`POST/DELETE /api/memos/:id/relations`、`GET /api/memos/stats`
-  - `GET/POST /api/documents`、`GET/PATCH/DELETE /api/documents/:id`、`GET/PUT /api/documents/categories`
+  - `GET/POST /api/documents`、`GET/PATCH/DELETE /api/documents/:id`、`GET/POST /api/documents/folders`、`PATCH/DELETE /api/documents/folders/:id`、`GET/PUT /api/documents/categories`
   - `POST /api/uploads`、`GET/DELETE /api/uploads/:id`（`GET` 同时支持会话与 `read` 权限 PAT）
   - `GET/POST /api/focus-areas(/:id)`、`GET/POST/PATCH/DELETE /api/goals(/:id)`、`POST/PATCH/DELETE /api/goals/:id/key-results(/:krId)`
   - `GET/POST/PATCH/DELETE /api/projects(/:id)`、`GET/POST/PATCH/DELETE /api/habits(/:id)`、`POST /api/habits/:id/check-in`、`GET /api/habits/stats`
@@ -305,7 +307,7 @@ scripts/                                  # seed / hash-password / perf-bench / 
 
 ```bash
 pnpm typecheck     # TypeScript 类型检查
-pnpm test          # Vitest 单元测试与集成测试（42 个文件，174 项用例）
+pnpm test          # Vitest 单元测试与集成测试（46 个文件，187 项用例）
 pnpm build         # 生产构建
 pnpm smoke         # 浏览器冒烟（内置 /api/health 预检；需先启动 pnpm dev 或 pnpm start）
 ```

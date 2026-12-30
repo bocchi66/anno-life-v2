@@ -11,6 +11,7 @@ import {
   Edit3,
   Plus,
   Repeat,
+  RotateCcw,
   Target,
   Trash2,
 } from "lucide-react";
@@ -18,6 +19,7 @@ import { toast } from "sonner";
 import type { ProjectStatus, TaskPriority, TaskStatus } from "@/db/schema";
 import { MarkdownContent } from "@/components/markdown-content";
 import { Button } from "@/components/ui/button";
+import { useContextMenu } from "@/components/ui/context-menu";
 import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 
@@ -46,6 +48,7 @@ import { apiFetch, jsonBody } from "@/lib/client-api";
 import { cn, todayISO } from "@/lib/utils";
 import {
   PROJECT_STATUS_META,
+  formatGoalProjectDateRange,
   type FocusAreaItem,
   type GoalItem,
   type ProjectDetailItem,
@@ -65,7 +68,10 @@ export function ProjectDetailView({
   goalOptions: Array<{ id: string; title: string }>;
 }) {
   const router = useRouter();
+  const { openContextMenu } = useContextMenu();
   const today = todayISO();
+  const [deletingTask, setDeletingTask] = useState<TaskItem | null>(null);
+  const [deleteTaskBusy, setDeleteTaskBusy] = useState(false);
   const [project, setProject] = useState<ProjectDetailItem>(initialDetail);
   const [tasks, setTasks] = useState<TaskItem[]>(initialDetail.tasks);
 
@@ -87,6 +93,7 @@ export function ProjectDetailView({
   const [editStatus, setEditStatus] = useState<ProjectStatus>(project.status);
   const [editStartDate, setEditStartDate] = useState(project.startDate ?? "");
   const [editDueDate, setEditDueDate] = useState(project.dueDate ?? "");
+  const [editIsLongTerm, setEditIsLongTerm] = useState(Boolean(project.isLongTerm));
   const [savingProject, setSavingProject] = useState(false);
 
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -127,7 +134,8 @@ export function ProjectDetailView({
         goalId: editGoalId || null,
         status: editStatus,
         startDate: editStartDate || null,
-        dueDate: editDueDate || null,
+        dueDate: editIsLongTerm ? null : editDueDate || null,
+        isLongTerm: editIsLongTerm,
       });
       setEditOpen(false);
     } finally {
@@ -301,16 +309,27 @@ export function ProjectDetailView({
                   {project.goal.title}
                 </Link>
               ) : null}
-              {(project.startDate || project.dueDate) ? (
-                <span className="inline-flex items-center gap-1 font-mono text-xs text-muted">
-                  <CalendarDays className="size-3.5" />
-                  {project.startDate && project.dueDate
-                    ? `${project.startDate} → ${project.dueDate}`
-                    : project.dueDate
-                      ? `截止 ${project.dueDate}`
-                      : `开始 ${project.startDate}`}
-                </span>
-              ) : null}
+              {(() => {
+                const dateLabel = formatGoalProjectDateRange(
+                  project.startDate,
+                  project.dueDate,
+                  project.isLongTerm,
+                );
+                if (!dateLabel) return null;
+                return (
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs tabular-nums",
+                      project.isLongTerm
+                        ? "border-[var(--primitive-info-border)] bg-[var(--primitive-info-surface)] font-medium text-[var(--apple-blue)]"
+                        : "border-transparent text-muted",
+                    )}
+                  >
+                    <CalendarDays className="size-3.5" />
+                    {dateLabel}
+                  </span>
+                );
+              })()}
             </div>
 
             <h1 className="display text-3xl leading-tight">{project.title}</h1>
@@ -345,6 +364,7 @@ export function ProjectDetailView({
                 setEditStatus(project.status);
                 setEditStartDate(project.startDate ?? "");
                 setEditDueDate(project.dueDate ?? "");
+                setEditIsLongTerm(Boolean(project.isLongTerm));
                 setEditOpen(true);
               }}
             >
@@ -435,6 +455,45 @@ export function ProjectDetailView({
                 <div
                   key={task.id}
                   onClick={() => setEditingTaskId(task.id)}
+                  onContextMenu={(e) => {
+                    openContextMenu(e, {
+                      title: task.title,
+                      items: [
+                        {
+                          type: "item",
+                          label: "编辑任务",
+                          icon: <Edit3 />,
+                          onSelect: () => setEditingTaskId(task.id),
+                        },
+                        {
+                          type: "item",
+                          label: done ? "标为未完成" : "标记已完成",
+                          icon: done ? <RotateCcw /> : <Check className="text-[var(--apple-green)]" />,
+                          onSelect: () => void handleToggleDone(task),
+                        },
+                        {
+                          type: "pills",
+                          label: "优先级",
+                          options: (["p1", "p2", "p3", "p4"] as const).map((p) => ({
+                            value: p,
+                            label: p.toUpperCase(),
+                            active: task.priority === p,
+                            onSelect: () => {
+                              if (task.priority !== p) void handlePatchTask(task.id, { priority: p });
+                            },
+                          })),
+                        },
+                        { type: "separator" },
+                        {
+                          type: "item",
+                          label: "删除待办",
+                          icon: <Trash2 />,
+                          danger: true,
+                          onSelect: () => setDeletingTask(task),
+                        },
+                      ],
+                    });
+                  }}
                   className="flex cursor-pointer items-center gap-3.5 px-4 py-3 transition-colors hover:bg-surface-2/50"
                 >
                   <button
@@ -576,16 +635,51 @@ export function ProjectDetailView({
                 <Input
                   type="date"
                   value={editStartDate}
-                  onChange={(e) => setEditStartDate(e.target.value)}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setEditStartDate(v);
+                    if (!editIsLongTerm && v && editDueDate && v > editDueDate) {
+                      setEditDueDate(v);
+                    }
+                  }}
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>截止日期</Label>
-                <Input
-                  type="date"
-                  value={editDueDate}
-                  onChange={(e) => setEditDueDate(e.target.value)}
-                />
+                <div className="flex items-center justify-between gap-2">
+                  <Label>截止日期</Label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !editIsLongTerm;
+                      setEditIsLongTerm(next);
+                      if (next) setEditDueDate("");
+                    }}
+                    aria-pressed={editIsLongTerm}
+                    className={cn(
+                      "rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                      editIsLongTerm
+                        ? "border-[var(--accent)] bg-[var(--primitive-info-surface)] text-[var(--accent)]"
+                        : "border-line bg-surface-2/60 text-muted hover:text-ink",
+                    )}
+                  >
+                    长期
+                  </button>
+                </div>
+                {editIsLongTerm ? (
+                  <div className="flex h-9 items-center justify-center rounded-xl border border-dashed border-[var(--primitive-info-border)] bg-[var(--primitive-info-surface)]/45 px-3 text-xs font-medium text-[var(--accent)]">
+                    长期进行（无固定截止日）
+                  </div>
+                ) : (
+                  <Input
+                    type="date"
+                    value={editDueDate}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setEditDueDate(v);
+                      if (v && editStartDate && v < editStartDate) setEditStartDate(v);
+                    }}
+                  />
+                )}
               </div>
             </div>
 
@@ -597,7 +691,9 @@ export function ProjectDetailView({
                 initialMode="edit"
                 rows={5}
                 minHeightClass="min-h-[120px]"
-                placeholder="写下目标产出、验收标准或参考资料（支持 Markdown）…"
+                entityType="project"
+                entityId={project.id}
+                placeholder="写下目标产出、验收标准或参考资料（支持 Markdown、粘贴或拖拽图片）…"
               />
             </div>
 
@@ -623,6 +719,27 @@ export function ProjectDetailView({
           </form>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(deletingTask)}
+        onOpenChange={(open) => {
+          if (!open && !deleteTaskBusy) setDeletingTask(null);
+        }}
+        onConfirm={async () => {
+          if (!deletingTask || deleteTaskBusy) return;
+          setDeleteTaskBusy(true);
+          try {
+            await handleDeleteTask(deletingTask.id);
+            if (editingTaskId === deletingTask.id) setEditingTaskId(null);
+            setDeletingTask(null);
+          } finally {
+            setDeleteTaskBusy(false);
+          }
+        }}
+        loading={deleteTaskBusy}
+        title={deletingTask ? `删除待办「${deletingTask.title}」？` : "删除待办？"}
+        description="删除后无法恢复，其子任务也会一并清除。"
+      />
 
       <ConfirmDialog
         open={confirmDeleteOpen}

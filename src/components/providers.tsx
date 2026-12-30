@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { ServiceWorkerRegister } from "@/components/service-worker-register";
+import { ContextMenuProvider } from "@/components/ui/context-menu";
 import { Toaster } from "sonner";
 
 type Theme = "dark" | "light";
@@ -47,7 +48,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <ThemeContext.Provider value={{ theme, toggle, setTheme }}>
-      {children}
+      <ContextMenuProvider>{children}</ContextMenuProvider>
       <ServiceWorkerRegister />
       <Toaster
         theme={theme}

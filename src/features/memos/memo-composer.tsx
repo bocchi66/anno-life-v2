@@ -11,6 +11,7 @@ import React, {
 import { Hash, ImagePlus, Loader2, Send, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { extractImageFilesFromDataTransfer } from "@/lib/markdown-images";
 import { splitContentWithTagHighlights } from "@/lib/memo-tags";
 import { cn } from "@/lib/utils";
 import { uploadImageFile, type MemoAttachment } from "./types";
@@ -42,6 +43,7 @@ export function MemoComposer({
   const [cursorPos, setCursorPos] = useState(initialContent.length);
   const [attachments, setAttachments] = useState<MemoAttachment[]>(initialAttachments);
   const [uploading, setUploading] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [showTags, setShowTags] = useState(false);
   const [activeSuggestionIdx, setActiveSuggestionIdx] = useState(0);
@@ -125,11 +127,7 @@ export function MemoComposer({
   }
 
   function handlePaste(event: React.ClipboardEvent<HTMLTextAreaElement>) {
-    const items = Array.from(event.clipboardData?.items ?? []);
-    const files = items
-      .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
-      .map((item) => item.getAsFile())
-      .filter((f): f is File => Boolean(f));
+    const files = extractImageFilesFromDataTransfer(event.clipboardData);
     if (files.length > 0) {
       event.preventDefault();
       void handleFiles(files);
@@ -197,7 +195,31 @@ export function MemoComposer({
   }
 
   return (
-    <div className="surface-card p-4">
+    <div
+      onDragOver={(e) => {
+        if (Array.from(e.dataTransfer.types ?? []).includes("Files")) {
+          e.preventDefault();
+          if (!dragOver) setDragOver(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (dragOver && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setDragOver(false);
+        }
+      }}
+      onDrop={(e) => {
+        const files = extractImageFilesFromDataTransfer(e.dataTransfer);
+        setDragOver(false);
+        if (files.length > 0) {
+          e.preventDefault();
+          void handleFiles(files);
+        }
+      }}
+      className={cn(
+        "surface-card p-4 transition-colors",
+        dragOver && "border-dashed border-[var(--accent)] bg-[var(--primitive-info-surface)]/25",
+      )}
+    >
       <div className="relative">
         <div
           ref={backdropRef}

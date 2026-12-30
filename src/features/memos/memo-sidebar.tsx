@@ -12,6 +12,7 @@ import {
   Pencil,
   Trash2,
 } from "lucide-react";
+import { useContextMenu } from "@/components/ui/context-menu";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -388,6 +389,7 @@ function TagTreeRow({
   depth?: number;
 }) {
   const [expanded, setExpanded] = useState(true);
+  const { openContextMenu } = useContextMenu();
   const hasChildren = node.children.length > 0;
   const active = activeTag === node.fullPath;
   const canManage = Boolean(onRenameTag || onDeleteTag);
@@ -395,6 +397,42 @@ function TagTreeRow({
   return (
     <div>
       <div
+        onContextMenu={(e) => {
+          openContextMenu(e, {
+            title: `#${node.fullPath}`,
+            subtitle: `${node.count} 条笔记`,
+            items: [
+              {
+                type: "item",
+                label: active ? "取消筛选" : "筛选此标签",
+                icon: <Hash />,
+                onSelect: () => onSelectTag(active ? "" : node.fullPath),
+              },
+              ...(onRenameTag
+                ? [
+                    {
+                      type: "item" as const,
+                      label: "重命名标签",
+                      icon: <Pencil />,
+                      onSelect: () => onRenameTag(node.fullPath),
+                    },
+                  ]
+                : []),
+              ...(onDeleteTag
+                ? [
+                    { type: "separator" as const },
+                    {
+                      type: "item" as const,
+                      label: "批量移除标签",
+                      icon: <Trash2 />,
+                      danger: true,
+                      onSelect: () => onDeleteTag(node.fullPath),
+                    },
+                  ]
+                : []),
+            ],
+          });
+        }}
         className={cn(
           "group flex items-center gap-1 rounded-lg px-1.5 py-1.5 text-sm transition-colors",
           active ? "bg-surface-2 font-medium text-[var(--section)]" : "text-ink-soft hover:bg-surface-2/60",

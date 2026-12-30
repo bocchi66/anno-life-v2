@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import type { GoalStatus } from "@/db/schema";
 import { MarkdownContent } from "@/components/markdown-content";
 import { Button } from "@/components/ui/button";
+import { useContextMenu } from "@/components/ui/context-menu";
 import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 
@@ -38,6 +39,7 @@ import {
   AREA_COLOR_PRESETS,
   GOAL_STATUS_META,
   computeKeyResultPercent,
+  formatGoalProjectDateRange,
   type FocusAreaItem,
   type GoalItem,
   type KeyResultItem,
@@ -60,6 +62,7 @@ export function GoalsWorkspace({
   projectCountTotal: number;
 }) {
   const router = useRouter();
+  const { openContextMenu } = useContextMenu();
   const [areas, setAreas] = useState<FocusAreaItem[]>(initialAreas);
   const [goals, setGoals] = useState<GoalItem[]>(initialGoals);
   const [areaFilter, setAreaFilter] = useState<string>("all");
@@ -75,6 +78,7 @@ export function GoalsWorkspace({
   const [goalTimeframe, setGoalTimeframe] = useState("");
   const [goalStartDate, setGoalStartDate] = useState("");
   const [goalTargetDate, setGoalTargetDate] = useState("");
+  const [goalIsLongTerm, setGoalIsLongTerm] = useState(false);
   const [goalProgress, setGoalProgress] = useState("0");
   const [savingGoal, setSavingGoal] = useState(false);
   const [deletingGoal, setDeletingGoal] = useState<GoalItem | null>(null);
@@ -135,6 +139,7 @@ export function GoalsWorkspace({
     setGoalTimeframe(`${new Date().getFullYear()}-Q${Math.floor(new Date().getMonth() / 3) + 1}`);
     setGoalStartDate("");
     setGoalTargetDate("");
+    setGoalIsLongTerm(false);
     setGoalProgress("0");
     setGoalDialogOpen(true);
   }
@@ -148,6 +153,7 @@ export function GoalsWorkspace({
     setGoalTimeframe(goal.timeframe ?? "");
     setGoalStartDate(goal.startDate ?? "");
     setGoalTargetDate(goal.targetDate ?? "");
+    setGoalIsLongTerm(Boolean(goal.isLongTerm));
     setGoalProgress(String(goal.progress));
     setGoalDialogOpen(true);
   }
@@ -164,7 +170,8 @@ export function GoalsWorkspace({
         status: goalStatus,
         timeframe: goalTimeframe.trim() || null,
         startDate: goalStartDate || null,
-        targetDate: goalTargetDate || null,
+        targetDate: goalIsLongTerm ? null : goalTargetDate || null,
+        isLongTerm: goalIsLongTerm,
         ...(editingGoal && editingGoal.keyResults.length > 0
           ? {}
           : { progress: Math.min(100, Math.max(0, Math.round(Number(goalProgress) || 0))) }),
@@ -339,6 +346,21 @@ export function GoalsWorkspace({
     }
   }
 
+  async function quickUpdateGoalStatus(goal: GoalItem, nextStatus: GoalStatus) {
+    if (goal.status === nextStatus) return;
+    try {
+      const updated = await apiFetch<GoalItem>(`/api/goals/${goal.id}`, {
+        method: "PATCH",
+        ...jsonBody({ status: nextStatus }),
+      });
+      setGoals((prev) => prev.map((g) => (g.id === updated.id ? updated : g)));
+      toast.success(`目标已设为${GOAL_STATUS_META[nextStatus].label}`);
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "更新目标状态失败");
+    }
+  }
+
   async function deleteKr(goalId: string, krId: string) {
     try {
       const res = await apiFetch<{ deleted: boolean; goal: GoalItem }>(
@@ -459,9 +481,63 @@ export function GoalsWorkspace({
         <div className="grid gap-5 lg:grid-cols-2">
           {visibleGoals.map((goal) => {
             const statusMeta = GOAL_STATUS_META[goal.status];
+            const dateRangeLabel = formatGoalProjectDateRange(
+              goal.startDate,
+              goal.targetDate,
+              goal.isLongTerm,
+            );
             const isAddingKr = addingKrGoalId === goal.id;
             return (
-              <article key={goal.id} className="surface-card flex flex-col justify-between p-5">
+              <article
+                key={goal.id}
+                onContextMenu={(e) => {
+                  openContextMenu(e, {
+                    title: goal.title,
+                    items: [
+                      {
+                        type: "item",
+                        label: "编辑目标",
+                        icon: <Edit3 />,
+                        onSelect: () => openEditGoal(goal),
+                      },
+                      {
+                        type: "item",
+                        label: "添加关键结果 (KR)",
+                        icon: <Plus />,
+                        onSelect: () => {
+                          setAddingKrGoalId(goal.id);
+                          setKrTitle("");
+                        },
+                      },
+                      {
+                        type: "pills",
+                        label: "状态切换",
+                        options: (["active", "completed", "paused"] as const).map((st) => ({
+                          value: st,
+                          label: GOAL_STATUS_META[st].label,
+                          active: goal.status === st,
+                          onSelect: () => void quickUpdateGoalStatus(goal, st),
+                        })),
+                      },
+                      {
+                        type: "item",
+                        label: "查看关联项目",
+                        icon: <FolderKanban />,
+                        onSelect: () => router.push(`/projects?goalId=${goal.id}`),
+                      },
+                      { type: "separator" },
+                      {
+                        type: "item",
+                        label: "删除目标",
+                        icon: <Trash2 />,
+                        danger: true,
+                        onSelect: () => setDeletingGoal(goal),
+                      },
+                    ],
+                  });
+                }}
+                className="surface-card flex flex-col justify-between p-5"
+              >
                 <div>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1 space-y-1.5">
@@ -476,7 +552,7 @@ export function GoalsWorkspace({
                           </span>
                         ) : null}
                         {goal.timeframe ? (
-                          <span className="font-mono text-xs text-muted">{goal.timeframe}</span>
+                          <span className="text-xs tabular-nums text-muted">{goal.timeframe}</span>
                         ) : null}
                         <span
                           className={cn(
@@ -486,6 +562,18 @@ export function GoalsWorkspace({
                         >
                           {statusMeta.label}
                         </span>
+                        {dateRangeLabel ? (
+                          <span
+                            className={cn(
+                              "rounded-full border px-2 py-0.5 text-[11px] tabular-nums",
+                              goal.isLongTerm
+                                ? "border-[var(--primitive-info-border)] bg-[var(--primitive-info-surface)] font-medium text-[var(--apple-blue)]"
+                                : "border-line bg-surface-2/50 text-muted",
+                            )}
+                          >
+                            {dateRangeLabel}
+                          </span>
+                        ) : null}
                       </div>
 
                       <h2 className="text-lg font-semibold tracking-tight text-ink">
@@ -792,21 +880,48 @@ export function GoalsWorkspace({
                   onChange={(e) => {
                     const v = e.target.value;
                     setGoalStartDate(v);
-                    if (v && goalTargetDate && v > goalTargetDate) setGoalTargetDate(v);
+                    if (!goalIsLongTerm && v && goalTargetDate && v > goalTargetDate) {
+                      setGoalTargetDate(v);
+                    }
                   }}
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>目标日期</Label>
-                <Input
-                  type="date"
-                  value={goalTargetDate}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setGoalTargetDate(v);
-                    if (v && goalStartDate && v < goalStartDate) setGoalStartDate(v);
-                  }}
-                />
+                <div className="flex items-center justify-between gap-2">
+                  <Label>目标日期</Label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !goalIsLongTerm;
+                      setGoalIsLongTerm(next);
+                      if (next) setGoalTargetDate("");
+                    }}
+                    aria-pressed={goalIsLongTerm}
+                    className={cn(
+                      "rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                      goalIsLongTerm
+                        ? "border-[var(--accent)] bg-[var(--primitive-info-surface)] text-[var(--accent)]"
+                        : "border-line bg-surface-2/60 text-muted hover:text-ink",
+                    )}
+                  >
+                    长期
+                  </button>
+                </div>
+                {goalIsLongTerm ? (
+                  <div className="flex h-9 items-center justify-center rounded-xl border border-dashed border-[var(--primitive-info-border)] bg-[var(--primitive-info-surface)]/45 px-3 text-xs font-medium text-[var(--accent)]">
+                    长期进行（无固定截止日）
+                  </div>
+                ) : (
+                  <Input
+                    type="date"
+                    value={goalTargetDate}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setGoalTargetDate(v);
+                      if (v && goalStartDate && v < goalStartDate) setGoalStartDate(v);
+                    }}
+                  />
+                )}
               </div>
             </div>
 
@@ -831,7 +946,9 @@ export function GoalsWorkspace({
                 initialMode="edit"
                 rows={5}
                 minHeightClass="min-h-[120px]"
-                placeholder="写下目标背景、衡量标准或行动思路（支持 Markdown）…"
+                entityType="goal"
+                entityId={editingGoal?.id}
+                placeholder="写下目标背景、衡量标准或行动思路（支持 Markdown、粘贴或拖拽图片）…"
               />
             </div>
 

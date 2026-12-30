@@ -584,6 +584,15 @@
     border-color: var(--line);
     margin-block: 1.5em;
   }
+  .markdown img {
+    max-width: 100%;
+    max-height: 460px;
+    border-radius: 0.75rem;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    object-fit: contain;
+    margin-block: 0.65em;
+  }
 
   /* Wensity UI Surface Roles */
   [data-surface] {
