@@ -518,3 +518,9 @@ docker compose exec app node -e "fetch('https://api.bgm.tv/v0/subjects/400602').
 - 登录接口内置内存级防爆破限流：单 IP 10 分钟内最多 8 次失败尝试，且同一窗口期全局累计失败上限 24 次。建议同时在反代层配置 IP 白名单或 WAF 规则。
 - Personal API Token（`anon_pat_*`）仅在创建时返回一次明文，服务端仅存 SHA-256 哈希，支持按作用域（`read` / `write`）与撤销状态独立管理；请勿在不可信环境中长期暴露具有写权限的 Token。
 - Cookie 依据请求协议自动加 `Secure`；通过 HTTPS 反代访问时请确保已配置 `X-Real-IP` 与 `X-Forwarded-Proto: https`，并定期备份 `anon_pgdata` 与 `anon_uploads` 卷。
+
+---
+
+## 开源协议
+
+本项目基于 [GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE) 协议开源。
