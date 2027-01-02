@@ -212,6 +212,7 @@ export async function GET(
   let lastStatus = 502;
   let lastHost = "";
   let lastErrorMsg = "";
+  const triedHosts: Array<{ host: string; status: number }> = [];
 
   for (const targetUrl of candidateUrls) {
     try {
@@ -253,6 +254,7 @@ export async function GET(
 
       lastStatus = upstream.status;
       lastErrorMsg = `HTTP ${upstream.status}`;
+      triedHosts.push({ host: lastHost, status: upstream.status });
       await upstream.body?.cancel().catch(() => {});
     } catch (error) {
       if (error instanceof DisallowedMediaRedirectError) {
@@ -269,6 +271,7 @@ export async function GET(
       }
       lastStatus = 502;
       lastErrorMsg = error instanceof Error ? error.message : String(error);
+      triedHosts.push({ host: lastHost, status: 502 });
     }
   }
 
@@ -277,6 +280,7 @@ export async function GET(
     platform,
     track,
     triedCount: candidateUrls.length,
+    triedHosts,
     lastStatus,
     lastHost,
     lastErrorMsg,

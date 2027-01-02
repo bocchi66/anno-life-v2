@@ -57,6 +57,59 @@ const WBI_MIXIN_KEY_ENC_TAB = [
 ];
 
 let cachedWbiKeys: { mixinKey: string; fetchedAt: number } | null = null;
+let cachedBuvid: { b3: string; b4?: string; fetchedAt: number } | null = null;
+
+export function mergeBilibiliCookieWithBuvid(
+  normalizedCookie: string,
+  buvid: { b3: string; b4?: string } | null,
+): string {
+  if (!buvid?.b3) {
+    return normalizedCookie;
+  }
+  if (/(?:^|;\s*)buvid3=/i.test(normalizedCookie)) {
+    return normalizedCookie;
+  }
+  const parts: string[] = [];
+  const trimmed = normalizedCookie.trim().replace(/;+\s*$/, "");
+  if (trimmed) {
+    parts.push(trimmed);
+  }
+  parts.push(`buvid3=${buvid.b3}`);
+  if (buvid.b4?.trim()) {
+    parts.push(`buvid4=${buvid.b4.trim()}`);
+  }
+  return parts.join("; ");
+}
+
+async function getBilibiliBuvid(): Promise<{ b3: string; b4?: string } | null> {
+  if (cachedBuvid && Date.now() - cachedBuvid.fetchedAt < 60 * 60_000) {
+    return { b3: cachedBuvid.b3, b4: cachedBuvid.b4 };
+  }
+  try {
+    const res = await fetchJson<{
+      code?: number;
+      data?: { b_3?: string; b_4?: string };
+    }>("https://api.bilibili.com/x/frontend/finger/spi", {
+      method: "GET",
+      headers: {
+        "user-agent": BROWSER_UA,
+        referer: "https://www.bilibili.com/",
+      },
+      timeoutMs: 6_000,
+      retries: 0,
+      provider: "bilibili",
+    });
+    const b3 = res.data?.b_3?.trim();
+    if (res.code === 0 && b3) {
+      const b4 = res.data?.b_4?.trim() || undefined;
+      cachedBuvid = { b3, b4, fetchedAt: Date.now() };
+      return { b3, b4 };
+    }
+  } catch {
+    // Ignore spi errors and proceed with user-provided cookie only
+  }
+  return null;
+}
 
 function extractWbiKey(url: string | undefined): string {
   if (!url) return "";
@@ -442,14 +495,16 @@ async function resolveBilibiliShortUrl(shortUrl: string): Promise<string> {
   return current;
 }
 
-function parseBilibiliExpiry(url: string): Date {
+export function parseBilibiliExpiry(url: string): Date {
   try {
     const parsed = new URL(url);
-    const eParam = parsed.searchParams.get("e");
-    if (eParam && /^\d+$/.test(eParam)) {
-      const expSec = Number(eParam);
-      if (Number.isFinite(expSec) && expSec > 1_700_000_000) {
-        return new Date(Math.max(Date.now() + 10 * 60_000, (expSec - 600) * 1000));
+    for (const paramKey of ["deadline", "e"] as const) {
+      const raw = parsed.searchParams.get(paramKey);
+      if (raw && /^\d+$/.test(raw)) {
+        const expSec = Number(raw);
+        if (Number.isFinite(expSec) && expSec > 1_700_000_000) {
+          return new Date(Math.max(Date.now() + 10 * 60_000, (expSec - 600) * 1000));
+        }
       }
     }
   } catch {
@@ -553,25 +608,16 @@ interface BiliPlayPayload {
   };
 }
 
-function getMaxBiliStreamScore(data: BiliPlayPayload | undefined): number {
-  if (!data) return 0;
-  let maxScore = 0;
-  for (const v of data.dash?.video ?? []) {
-    const score = Math.max(v.id ?? 0, v.height ?? 0);
-    if (score > maxScore) maxScore = score;
-  }
-  if (maxScore === 0 && (data.durl?.length ?? 0) > 0) {
-    maxScore = 32;
-  }
-  return maxScore;
-}
-
 async function fetchBilibiliPlayDataDirect(
   bvId: string,
   cid: number | string,
-  normalizedCookie: string,
+  normalizedCookie = "",
 ): Promise<BiliPlayPayload | undefined> {
-  const mixinKey = await getBilibiliWbiMixinKey();
+  const [mixinKey, buvid] = await Promise.all([
+    getBilibiliWbiMixinKey(),
+    getBilibiliBuvid(),
+  ]);
+  const cookieHeader = mergeBilibiliCookieWithBuvid(normalizedCookie, buvid);
   const signedQuery = signBilibiliWbiQuery(
     {
       bvid: bvId,
@@ -591,7 +637,7 @@ async function fetchBilibiliPlayDataDirect(
         "user-agent": BROWSER_UA,
         referer: "https://www.bilibili.com/",
         origin: "https://www.bilibili.com",
-        cookie: normalizedCookie,
+        ...(cookieHeader ? { cookie: cookieHeader } : {}),
       },
       timeoutMs: 12_000,
       retries: 1,
@@ -640,7 +686,15 @@ async function resolveBilibiliVideo(
 
   let playData: BiliPlayPayload | undefined;
   const cookie = options.bilibiliCookie ? normalizeBilibiliCookie(options.bilibiliCookie) : "";
-  if (cookie) {
+
+  // Prefer server-direct WBI playurl first so CDN links are signed for the deployment server's own IP/region.
+  try {
+    playData = await fetchBilibiliPlayDataDirect(bvId, cid, cookie);
+  } catch {
+    // Fall back to TikHub endpoints below
+  }
+
+  if (!playData && cookie) {
     try {
       const vipRes = await tikhubRequest<BiliPlayResponse>(
         "/api/v1/bilibili/web/fetch_vip_video_playurl",
@@ -654,21 +708,7 @@ async function resolveBilibiliVideo(
         playData = vipRes.data.data;
       }
     } catch {
-      // Fall back to direct WBI or standard endpoint below
-    }
-
-    // TikHub's fetch_vip_video_playurl does not accept qn/fnval and may still cap at 480P (id=32);
-    // query Bilibili's WBI playurl endpoint directly with the user's Cookie to unlock 720P/1080P/4K.
-    const tikhubScore = getMaxBiliStreamScore(playData);
-    if (!playData || tikhubScore <= 480) {
-      try {
-        const directData = await fetchBilibiliPlayDataDirect(bvId, cid, cookie);
-        if (directData && getMaxBiliStreamScore(directData) > tikhubScore) {
-          playData = directData;
-        }
-      } catch {
-        // Keep TikHub result or fall back to standard endpoint below
-      }
+      // Fall back to standard endpoint below
     }
   }
 

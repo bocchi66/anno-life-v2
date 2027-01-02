@@ -35,7 +35,9 @@ import { getFocusImmersivePrefs, saveFocusImmersivePrefs } from "@/lib/settings"
 import {
   isAllowedMediaProxyUrl,
   isPrivateOrReservedIp,
+  mergeBilibiliCookieWithBuvid,
   normalizeBilibiliCookie,
+  parseBilibiliExpiry,
   rankBilibiliStreamUrls,
   resolveSafeMediaContentType,
 } from "@/lib/tikhub";
@@ -159,6 +161,27 @@ describe("focus-immersive input parsing & SSRF whitelist", () => {
     expect(ranked[1]).toBe("https://upos-sz-mirrorhw.bilivideo.com/test.m4s");
     expect(ranked[ranked.length - 1]).toBe("https://upos-hz-mirrorakam.akamaized.net/test.m4s");
     expect(ranked).toHaveLength(4);
+
+    // Bilibili cookie + buvid3 merging & playurlv3 deadline expiry parsing
+    expect(mergeBilibiliCookieWithBuvid("", { b3: "B3TEST", b4: "B4TEST" })).toBe(
+      "buvid3=B3TEST; buvid4=B4TEST",
+    );
+    expect(mergeBilibiliCookieWithBuvid("SESSDATA=abc123;", { b3: "B3TEST" })).toBe(
+      "SESSDATA=abc123; buvid3=B3TEST",
+    );
+    expect(
+      mergeBilibiliCookieWithBuvid("SESSDATA=abc123; buvid3=EXISTING", { b3: "B3TEST" }),
+    ).toBe("SESSDATA=abc123; buvid3=EXISTING");
+
+    const deadlineTs = 1_800_000_000;
+    const expFromDeadline = parseBilibiliExpiry(
+      `https://upos-sz-mirrorcos.bilivideo.com/v.m4s?e=encryptedString&deadline=${deadlineTs}`,
+    );
+    expect(expFromDeadline.getTime()).toBe((deadlineTs - 600) * 1000);
+    const expFromLegacyE = parseBilibiliExpiry(
+      `https://upos-sz-mirrorcos.bilivideo.com/v.m4s?e=${deadlineTs}`,
+    );
+    expect(expFromLegacyE.getTime()).toBe((deadlineTs - 600) * 1000);
   });
 
   it("clamps immersive prefs including widget layout/quality and checks stream cache freshness", () => {
