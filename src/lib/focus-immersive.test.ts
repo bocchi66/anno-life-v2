@@ -33,6 +33,7 @@ import {
 } from "@/lib/focus-immersive-server";
 import { getFocusImmersivePrefs, saveFocusImmersivePrefs } from "@/lib/settings";
 import {
+  expandBilibiliMirrorCandidates,
   isAllowedMediaProxyUrl,
   isPrivateOrReservedIp,
   mergeBilibiliCookieWithBuvid,
@@ -182,6 +183,29 @@ describe("focus-immersive input parsing & SSRF whitelist", () => {
       `https://upos-sz-mirrorcos.bilivideo.com/v.m4s?e=${deadlineTs}`,
     );
     expect(expFromLegacyE.getTime()).toBe((deadlineTs - 600) * 1000);
+
+    // Expanding legacy overseas/akamai Bilibili UPOS URLs derives domestic reliable mirrors preserving query
+    const expanded = expandBilibiliMirrorCandidates([
+      "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/12/34/test.m4s?upsig=abc&deadline=1800000000",
+      "https://upos-hz-mirrorakam.akamaized.net/upgcxcode/12/34/test.m4s?upsig=abc&deadline=1800000000",
+    ]);
+    expect(expanded.slice(0, 3)).toEqual([
+      "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/12/34/test.m4s?upsig=abc&deadline=1800000000",
+      "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/12/34/test.m4s?upsig=abc&deadline=1800000000",
+      "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/12/34/test.m4s?upsig=abc&deadline=1800000000",
+    ]);
+    expect(expanded).toContain(
+      "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/12/34/test.m4s?upsig=abc&deadline=1800000000",
+    );
+    expect(expanded[expanded.length - 1]).toBe(
+      "https://upos-hz-mirrorakam.akamaized.net/upgcxcode/12/34/test.m4s?upsig=abc&deadline=1800000000",
+    );
+
+    const nonUpos = expandBilibiliMirrorCandidates([
+      "https://upos-sz-mirrorcos.bilivideo.com/v.m4s",
+      "https://xy123.mcdn.bilivideo.cn:486/pcdn/test.m4s",
+    ]);
+    expect(nonUpos).toContain("https://xy123.mcdn.bilivideo.cn:486/pcdn/test.m4s");
   });
 
   it("clamps immersive prefs including widget layout/quality and checks stream cache freshness", () => {

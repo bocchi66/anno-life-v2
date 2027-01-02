@@ -5,6 +5,7 @@ import { getDb, schema } from "@/db";
 import type { FocusVideoPlatform } from "@/lib/focus-immersive";
 import { rejectRevokedSession } from "@/lib/session";
 import {
+  expandBilibiliMirrorCandidates,
   getMediaProxyHeaders,
   isAllowedMediaProxyUrl,
   isPrivateOrReservedIp,
@@ -201,12 +202,21 @@ export async function GET(
     return new Response("Stream unavailable", { status: 404 });
   }
 
+  const effectiveCandidates =
+    platform === "bilibili"
+      ? expandBilibiliMirrorCandidates(candidateUrls).slice(0, 6)
+      : candidateUrls;
+
   const upstreamHeaders: Record<string, string> = {
     ...getMediaProxyHeaders(platform),
   };
-  const range = request.headers.get("range");
-  if (range) {
-    upstreamHeaders.range = range;
+  const clientRange = request.headers.get("range");
+  const synthesizedFullRange = !clientRange && platform === "bilibili";
+  if (clientRange) {
+    upstreamHeaders.range = clientRange;
+  } else if (synthesizedFullRange) {
+    // Some Bilibili UPOS mirror nodes (e.g. mirrorcosov) return HTTP 567 when Range header is omitted.
+    upstreamHeaders.range = "bytes=0-";
   }
 
   let lastStatus = 502;
@@ -214,7 +224,7 @@ export async function GET(
   let lastErrorMsg = "";
   const triedHosts: Array<{ host: string; status: number }> = [];
 
-  for (const targetUrl of candidateUrls) {
+  for (const targetUrl of effectiveCandidates) {
     try {
       lastHost = new URL(targetUrl).hostname;
     } catch {
@@ -230,12 +240,18 @@ export async function GET(
       );
 
       if (upstream.ok || upstream.status === 206) {
+        const downgradePartialToOk = synthesizedFullRange && upstream.status === 206;
+        const responseStatus = downgradePartialToOk ? 200 : upstream.status;
+        const headerKeys = downgradePartialToOk
+          ? ["content-length", "accept-ranges"]
+          : ["content-length", "content-range", "accept-ranges"];
+
         const resHeaders = new Headers();
         resHeaders.set(
           "content-type",
           resolveSafeMediaContentType(upstream.headers.get("content-type"), track),
         );
-        for (const headerName of ["content-length", "content-range", "accept-ranges"]) {
+        for (const headerName of headerKeys) {
           const val = upstream.headers.get(headerName);
           if (val) resHeaders.set(headerName, val);
         }
@@ -247,7 +263,7 @@ export async function GET(
         resHeaders.set("x-accel-buffering", "no");
 
         return new NextResponse(upstream.body, {
-          status: upstream.status,
+          status: responseStatus,
           headers: resHeaders,
         });
       }
@@ -279,7 +295,7 @@ export async function GET(
     id,
     platform,
     track,
-    triedCount: candidateUrls.length,
+    triedCount: effectiveCandidates.length,
     triedHosts,
     lastStatus,
     lastHost,

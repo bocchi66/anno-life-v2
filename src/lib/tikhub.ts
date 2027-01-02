@@ -587,6 +587,53 @@ export function rankBilibiliStreamUrls(item: BiliDashStream | undefined): string
   return valid.map((entry) => entry.url);
 }
 
+const BILIBILI_FALLBACK_UPOS_HOSTS = [
+  "upos-sz-mirrorcos.bilivideo.com",
+  "upos-sz-mirrorali.bilivideo.com",
+  "upos-sz-mirrorhw.bilivideo.com",
+] as const;
+
+export function expandBilibiliMirrorCandidates(urls: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const expanded: Array<{ url: string; score: number; index: number }> = [];
+
+  const pushCandidate = (candidate: string) => {
+    const upgraded = upgradeHttps(candidate);
+    if (!upgraded || seen.has(upgraded)) return;
+    if (!isAllowedMediaProxyUrl(upgraded, "bilibili")) return;
+    seen.add(upgraded);
+    expanded.push({
+      url: upgraded,
+      score: scoreBilibiliStreamUrl(upgraded),
+      index: expanded.length,
+    });
+  };
+
+  for (const raw of urls) {
+    pushCandidate(raw);
+    const upgraded = upgradeHttps(raw);
+    if (!upgraded || !isAllowedMediaProxyUrl(upgraded, "bilibili")) continue;
+    try {
+      const parsed = new URL(upgraded);
+      const host = parsed.hostname.toLowerCase();
+      if (/^upos-[a-z0-9-]+\.(?:bilivideo\.(?:com|cn|net)|akamaized\.net)$/.test(host)) {
+        for (const mirrorHost of BILIBILI_FALLBACK_UPOS_HOSTS) {
+          if (mirrorHost === host) continue;
+          const cloned = new URL(upgraded);
+          cloned.hostname = mirrorHost;
+          cloned.port = "";
+          pushCandidate(cloned.toString());
+        }
+      }
+    } catch {
+      // ignore malformed URL
+    }
+  }
+
+  expanded.sort((a, b) => b.score - a.score || a.index - b.index);
+  return expanded.map((entry) => entry.url);
+}
+
 const BILI_QUALITY_LABELS: Record<number, { key: string; label: string; height: number }> = {
   127: { key: "4320p", label: "8K", height: 4320 },
   126: { key: "2160p-dv", label: "杜比视界", height: 2160 },
@@ -690,8 +737,11 @@ async function resolveBilibiliVideo(
   // Prefer server-direct WBI playurl first so CDN links are signed for the deployment server's own IP/region.
   try {
     playData = await fetchBilibiliPlayDataDirect(bvId, cid, cookie);
-  } catch {
-    // Fall back to TikHub endpoints below
+  } catch (err) {
+    console.warn(
+      "[tikhub.bilibili.wbi] direct playurl failed, falling back to TikHub",
+      err instanceof Error ? err.message : err,
+    );
   }
 
   if (!playData && cookie) {
