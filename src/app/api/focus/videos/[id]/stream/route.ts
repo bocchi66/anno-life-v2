@@ -204,7 +204,7 @@ export async function GET(
 
   const effectiveCandidates =
     platform === "bilibili"
-      ? expandBilibiliMirrorCandidates(candidateUrls).slice(0, 6)
+      ? expandBilibiliMirrorCandidates(candidateUrls).slice(0, 8)
       : candidateUrls;
 
   const upstreamHeaders: Record<string, string> = {

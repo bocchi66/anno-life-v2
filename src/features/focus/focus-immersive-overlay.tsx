@@ -40,6 +40,7 @@ import {
   VIDEO_FIT_MODE_OPTIONS,
   VIDEO_PLATFORM_META,
   WIDGET_GRID_PRESETS,
+  computeAudioSyncTarget,
   formatDurationCompact,
   isAutoplayNotAllowedError,
   normalizeFocusImmersivePrefs,
@@ -188,6 +189,46 @@ export function FocusImmersiveOverlay({
   const savePrefsTimerRef = useRef<number | null>(null);
   const autoResumedVideoIdRef = useRef<string | null>(null);
   const autoRefreshedVideoKeyRef = useRef<string | null>(null);
+  const autoRefreshedAudioKeyRef = useRef<string | null>(null);
+  const audioPlayInFlightRef = useRef(false);
+  const audioBlockedHintKeyRef = useRef<string | null>(null);
+
+  const syncAudioTimeIfNeeded = useCallback(
+    (a: HTMLAudioElement, v: HTMLVideoElement, thresholdSec = 0.75) => {
+      if (a.seeking || a.readyState < 1) return;
+      const target = computeAudioSyncTarget(v.currentTime, a.currentTime, a.duration, thresholdSec);
+      if (target !== null) {
+        a.currentTime = target;
+      }
+    },
+    [],
+  );
+
+  const attemptAudioPlay = useCallback(
+    (a: HTMLAudioElement) => {
+      if (audioPlayInFlightRef.current) return;
+      audioPlayInFlightRef.current = true;
+      void a
+        .play()
+        .then(() => {
+          setAudioBlocked(false);
+        })
+        .catch((err) => {
+          if (isAutoplayNotAllowedError(err)) {
+            setAudioBlocked(true);
+            const hintKey = activePlayback?.id ?? "default";
+            if (audioBlockedHintKeyRef.current !== hintKey) {
+              audioBlockedHintKeyRef.current = hintKey;
+              toast.info("浏览器限制了自动发声，请点击底部音量按钮开启原声");
+            }
+          }
+        })
+        .finally(() => {
+          audioPlayInFlightRef.current = false;
+        });
+    },
+    [activePlayback?.id],
+  );
 
   useEffect(() => {
     setMounted(true);
@@ -371,6 +412,12 @@ export function FocusImmersiveOverlay({
       ) {
         autoRefreshedVideoKeyRef.current = null;
       }
+      if (!options.forceRefresh && autoRefreshedAudioKeyRef.current && !autoRefreshedAudioKeyRef.current.startsWith(`${itemId}:`)) {
+        autoRefreshedAudioKeyRef.current = null;
+      }
+      if (audioBlockedHintKeyRef.current && audioBlockedHintKeyRef.current !== itemId) {
+        audioBlockedHintKeyRef.current = null;
+      }
       const keepTime = options.preserveTime && videoRef.current ? videoRef.current.currentTime : 0;
       pendingSeekTimeRef.current = keepTime;
       if (!options.preserveTime) {
@@ -458,20 +505,14 @@ export function FocusImmersiveOverlay({
       audioEl.volume = vol;
       audioEl.muted = prefs.muted;
       if (!prefs.muted && videoEl && !videoEl.paused && audioEl.paused) {
-        void audioEl
-          .play()
-          .then(() => setAudioBlocked(false))
-          .catch((err) => {
-            if (isAutoplayNotAllowedError(err)) {
-              setAudioBlocked(true);
-            }
-          });
+        syncAudioTimeIfNeeded(audioEl, videoEl, 0.75);
+        attemptAudioPlay(audioEl);
       }
     } else if (videoEl) {
       videoEl.volume = vol;
       videoEl.muted = prefs.muted;
     }
-  }, [prefs.muted, prefs.volume, activePlayback]);
+  }, [prefs.muted, prefs.volume, activePlayback, attemptAudioPlay, syncAudioTimeIfNeeded]);
 
   const isYouTubePlayback = Boolean(
     activePlayback?.platform === "youtube" && activePlayback.youtubeVideoId,
@@ -706,15 +747,11 @@ export function FocusImmersiveOverlay({
     if (audioEl) {
       audioEl.muted = false;
       audioEl.volume = nextVol / 100;
-      if (videoEl && Number.isFinite(audioEl.duration) && audioEl.duration > 0) {
-        audioEl.currentTime = videoEl.currentTime % audioEl.duration;
+      if (videoEl) {
+        syncAudioTimeIfNeeded(audioEl, videoEl, 0.5);
       }
       if (!videoEl || !videoEl.paused) {
-        void audioEl.play().catch((err) => {
-          if (isAutoplayNotAllowedError(err)) {
-            setAudioBlocked(true);
-          }
-        });
+        attemptAudioPlay(audioEl);
       }
     } else if (videoEl) {
       videoEl.muted = false;
@@ -840,19 +877,10 @@ export function FocusImmersiveOverlay({
         .then(() => {
           setVideoPaused(false);
           if (a && !prefs.muted) {
-            if (Number.isFinite(a.duration) && a.duration > 0) {
-              a.currentTime = v.currentTime % a.duration;
-            }
+            syncAudioTimeIfNeeded(a, v, 0.5);
             a.volume = Math.max(0, Math.min(1, prefs.volume / 100));
             a.muted = false;
-            void a
-              .play()
-              .then(() => setAudioBlocked(false))
-              .catch((err) => {
-                if (isAutoplayNotAllowedError(err)) {
-                  setAudioBlocked(true);
-                }
-              });
+            attemptAudioPlay(a);
           } else {
             setAudioBlocked(false);
           }
@@ -1129,20 +1157,13 @@ export function FocusImmersiveOverlay({
               const a = audioRef.current;
               const v = videoRef.current;
               if (a && v) {
-                if (Number.isFinite(a.duration) && a.duration > 0) {
-                  a.currentTime = v.currentTime % a.duration;
-                }
                 a.volume = Math.max(0, Math.min(1, prefs.volume / 100));
                 a.muted = prefs.muted;
                 if (!prefs.muted) {
-                  void a
-                    .play()
-                    .then(() => setAudioBlocked(false))
-                    .catch((err) => {
-                      if (isAutoplayNotAllowedError(err)) {
-                        setAudioBlocked(true);
-                      }
-                    });
+                  syncAudioTimeIfNeeded(a, v, 0.6);
+                  if (a.paused) {
+                    attemptAudioPlay(a);
+                  }
                 }
               }
             }}
@@ -1158,17 +1179,12 @@ export function FocusImmersiveOverlay({
               const a = audioRef.current;
               const v = videoRef.current;
               if (a && v && !prefs.muted) {
-                if (Math.abs(v.currentTime - a.currentTime) > 0.35 && Number.isFinite(a.duration) && a.duration > 0) {
-                  a.currentTime = v.currentTime % a.duration;
+                a.volume = Math.max(0, Math.min(1, prefs.volume / 100));
+                a.muted = false;
+                syncAudioTimeIfNeeded(a, v, 0.6);
+                if (a.paused) {
+                  attemptAudioPlay(a);
                 }
-                void a
-                  .play()
-                  .then(() => setAudioBlocked(false))
-                  .catch((err) => {
-                    if (isAutoplayNotAllowedError(err)) {
-                      setAudioBlocked(true);
-                    }
-                  });
               }
             }}
             onTimeUpdate={() => {
@@ -1177,10 +1193,12 @@ export function FocusImmersiveOverlay({
               if (v && !isRangeDraggingRef.current && seekingTime === null) {
                 setVideoCurrentTime(v.currentTime);
               }
-              if (a && v && !a.paused && Number.isFinite(a.duration) && a.duration > 0) {
-                const expected = v.currentTime % a.duration;
-                if (Math.abs(expected - a.currentTime) > 0.45) {
-                  a.currentTime = expected;
+              if (a && v && !v.paused && !prefs.muted && !audioBlocked && !a.seeking) {
+                if (a.paused && a.readyState >= 2) {
+                  syncAudioTimeIfNeeded(a, v, 0.6);
+                  attemptAudioPlay(a);
+                } else if (!a.paused) {
+                  syncAudioTimeIfNeeded(a, v, 0.75);
                 }
               }
             }}
@@ -1223,6 +1241,7 @@ export function FocusImmersiveOverlay({
             key={`${activePlayback?.id ?? ""}-${activePlayback?.qualityKey ?? ""}-audio-${fallbackToProxy ? "proxy" : "primary"}`}
             ref={audioRef}
             src={effectiveAudioUrl}
+            preload="auto"
             autoPlay={!prefs.muted}
             loop
             playsInline
@@ -1234,17 +1253,10 @@ export function FocusImmersiveOverlay({
               a.volume = Math.max(0, Math.min(1, prefs.volume / 100));
               a.muted = false;
               if (v && !v.paused) {
-                if (Number.isFinite(a.duration) && a.duration > 0) {
-                  a.currentTime = v.currentTime % a.duration;
+                syncAudioTimeIfNeeded(a, v, 0.75);
+                if (a.paused) {
+                  attemptAudioPlay(a);
                 }
-                void a
-                  .play()
-                  .then(() => setAudioBlocked(false))
-                  .catch((err) => {
-                    if (isAutoplayNotAllowedError(err)) {
-                      setAudioBlocked(true);
-                    }
-                  });
               }
             }}
             onPlaying={() => {
@@ -1256,7 +1268,25 @@ export function FocusImmersiveOverlay({
             onError={() => {
               if (activePlayback?.directAudioUrl && !fallbackToProxy) {
                 setFallbackToProxy(true);
+                return;
               }
+              if (
+                activePlayback &&
+                activePlayback.platform !== "youtube" &&
+                !loadingVideoId
+              ) {
+                const refreshKey = `${activePlayback.id}:${activePlayback.qualityKey ?? ""}`;
+                if (autoRefreshedAudioKeyRef.current !== refreshKey) {
+                  autoRefreshedAudioKeyRef.current = refreshKey;
+                  void playVideoItem(activePlayback.id, {
+                    forceRefresh: true,
+                    quality: activePlayback.qualityKey ?? undefined,
+                    preserveTime: true,
+                  });
+                  return;
+                }
+              }
+              toast.error("背景音轨加载失败，可尝试在右侧抽屉刷新视频流或切换清晰度");
             }}
           />
         ) : null}
@@ -1725,10 +1755,10 @@ export function FocusImmersiveOverlay({
               aria-label={prefs.muted || audioBlocked ? "开启视频声音" : "静音背景视频"}
               title={audioBlocked ? "点击开启原声" : prefs.muted ? "取消静音" : "静音"}
               className={cn(
-                "grid size-7 shrink-0 place-items-center rounded-full transition-colors",
+                "inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full transition-colors",
                 audioBlocked
-                  ? "bg-amber-500/30 text-amber-200 hover:bg-amber-500/45"
-                  : "text-white/80 hover:bg-white/15 hover:text-white",
+                  ? "bg-amber-500/30 px-2.5 text-[11px] font-medium text-amber-200 hover:bg-amber-500/45"
+                  : "w-7 text-white/80 hover:bg-white/15 hover:text-white",
               )}
             >
               {prefs.muted || audioBlocked ? (
@@ -1736,6 +1766,7 @@ export function FocusImmersiveOverlay({
               ) : (
                 <Volume2 className="size-3.5" />
               )}
+              {audioBlocked ? <span>开启原声</span> : null}
             </button>
             <input
               type="range"

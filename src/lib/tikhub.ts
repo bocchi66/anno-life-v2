@@ -634,6 +634,62 @@ export function expandBilibiliMirrorCandidates(urls: readonly string[]): string[
   return expanded.map((entry) => entry.url);
 }
 
+function isBrowserAacAudioTrack(track: BiliDashStream): boolean {
+  const codecs = (track.codecs ?? "").trim().toLowerCase();
+  if (codecs) {
+    return codecs.startsWith("mp4a.");
+  }
+  return track.id === 30280 || track.id === 30232 || track.id === 30216;
+}
+
+export function pickBilibiliAudioUrls(dashAudios: readonly BiliDashStream[]): {
+  primary: string | null;
+  backups: string[];
+} {
+  if (!dashAudios || dashAudios.length === 0) {
+    return { primary: null, backups: [] };
+  }
+  const aacTracks = dashAudios.filter(isBrowserAacAudioTrack);
+  const pool = aacTracks.length > 0 ? aacTracks : dashAudios;
+
+  const scored = pool
+    .map((track) => {
+      const urls = rankBilibiliStreamUrls(track);
+      if (urls.length === 0) return null;
+      return {
+        urls,
+        hasReliableUpos: scoreBilibiliStreamUrl(urls[0]) >= 70,
+        isAacLc: (track.codecs ?? "").toLowerCase().includes("mp4a.40.2"),
+        bandwidth: track.bandwidth ?? 0,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null)
+    .sort((a, b) => {
+      if (a.hasReliableUpos !== b.hasReliableUpos) {
+        return Number(b.hasReliableUpos) - Number(a.hasReliableUpos);
+      }
+      if (a.isAacLc !== b.isAacLc) {
+        return Number(b.isAacLc) - Number(a.isAacLc);
+      }
+      return b.bandwidth - a.bandwidth;
+    });
+
+  const merged: string[] = [];
+  const seen = new Set<string>();
+  for (const item of scored) {
+    for (const u of item.urls) {
+      if (seen.has(u)) continue;
+      seen.add(u);
+      merged.push(u);
+    }
+  }
+
+  return {
+    primary: merged[0] ?? null,
+    backups: merged.slice(1, 6),
+  };
+}
+
 const BILI_QUALITY_LABELS: Record<number, { key: string; label: string; height: number }> = {
   127: { key: "4320p", label: "8K", height: 4320 },
   126: { key: "2160p-dv", label: "杜比视界", height: 2160 },
@@ -770,24 +826,10 @@ async function resolveBilibiliVideo(
     playData = playRes.data?.data;
   }
 
-  let bestAudioUrl: string | null = null;
-  let bestBackupAudioUrls: string[] = [];
   const dashVideos = playData?.dash?.video ?? [];
   const dashAudios = playData?.dash?.audio ?? [];
-
-  if (dashAudios.length > 0) {
-    const sortedAudios = dashAudios
-      .slice()
-      .sort((a, b) => (b.bandwidth ?? 0) - (a.bandwidth ?? 0));
-    for (const aCandidate of sortedAudios) {
-      const rankedAudioUrls = rankBilibiliStreamUrls(aCandidate);
-      if (rankedAudioUrls.length > 0) {
-        bestAudioUrl = rankedAudioUrls[0];
-        bestBackupAudioUrls = rankedAudioUrls.slice(1, 4);
-        break;
-      }
-    }
-  }
+  const { primary: bestAudioUrl, backups: bestBackupAudioUrls } =
+    pickBilibiliAudioUrls(dashAudios);
 
   const streamVariants: FocusVideoStreamVariant[] = [];
 

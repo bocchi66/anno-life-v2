@@ -299,6 +299,27 @@ export function resolveUnmuteVolume(
   return clampInt(fallbackVolume, 1, 100, 65);
 }
 
+export function computeAudioSyncTarget(
+  videoTime: number,
+  audioTime: number,
+  audioDuration: number,
+  thresholdSec = 0.75,
+): number | null {
+  if (
+    !Number.isFinite(videoTime) ||
+    !Number.isFinite(audioTime) ||
+    !Number.isFinite(audioDuration) ||
+    audioDuration <= 0
+  ) {
+    return null;
+  }
+  const expected = ((videoTime % audioDuration) + audioDuration) % audioDuration;
+  if (Math.abs(expected - audioTime) <= thresholdSec) {
+    return null;
+  }
+  return expected;
+}
+
 export function normalizeFocusImmersivePrefs(raw: unknown): FocusImmersivePrefs {
   if (!raw || typeof raw !== "object") {
     return { ...DEFAULT_FOCUS_IMMERSIVE_PREFS };

@@ -11,6 +11,7 @@ import { FocusServiceError } from "@/lib/focus";
 import {
   FOCUS_MAX_CUSTOM_WALLPAPERS,
   PRESET_VIDEOS,
+  computeAudioSyncTarget,
   computeEmbedBoxSize,
   extractYouTubeVideoId,
   isAutoplayNotAllowedError,
@@ -39,6 +40,7 @@ import {
   mergeBilibiliCookieWithBuvid,
   normalizeBilibiliCookie,
   parseBilibiliExpiry,
+  pickBilibiliAudioUrls,
   rankBilibiliStreamUrls,
   resolveSafeMediaContentType,
 } from "@/lib/tikhub";
@@ -206,6 +208,44 @@ describe("focus-immersive input parsing & SSRF whitelist", () => {
       "https://xy123.mcdn.bilivideo.cn:486/pcdn/test.m4s",
     ]);
     expect(nonUpos).toContain("https://xy123.mcdn.bilivideo.cn:486/pcdn/test.m4s");
+
+    // Bilibili AAC audio track preference: skips Dolby/FLAC, prefers UPOS mirror over mcdn, includes lower bitrate AAC fallbacks
+    const pickedAudio = pickBilibiliAudioUrls([
+      {
+        id: 30250,
+        codecs: "ec-3",
+        bandwidth: 500000,
+        baseUrl: "https://upos-sz-mirrorcos.bilivideo.com/dolby.m4s",
+      },
+      {
+        id: 30251,
+        codecs: "fLaC",
+        bandwidth: 900000,
+        baseUrl: "https://upos-sz-mirrorcos.bilivideo.com/flac.m4s",
+      },
+      {
+        id: 30280,
+        codecs: "mp4a.40.2",
+        bandwidth: 210000,
+        baseUrl: "https://xy116x.mcdn.bilivideo.cn:8082/hi-aac.m4s",
+      },
+      {
+        id: 30232,
+        codecs: "mp4a.40.2",
+        bandwidth: 132000,
+        baseUrl: "https://upos-sz-mirrorcos.bilivideo.com/mid-aac.m4s",
+      },
+      {
+        id: 30216,
+        codecs: "mp4a.40.5",
+        bandwidth: 60000,
+        baseUrl: "https://upos-sz-mirrorbd.bilivideo.com/low-aac.m4s",
+      },
+    ]);
+    expect(pickedAudio.primary).toBe("https://upos-sz-mirrorcos.bilivideo.com/mid-aac.m4s");
+    expect(pickedAudio.backups).toContain("https://upos-sz-mirrorbd.bilivideo.com/low-aac.m4s");
+    expect(pickedAudio.backups).toContain("https://xy116x.mcdn.bilivideo.cn:8082/hi-aac.m4s");
+    expect(pickedAudio.backups.some((u) => u.includes("dolby") || u.includes("flac"))).toBe(false);
   });
 
   it("clamps immersive prefs including widget layout/quality and checks stream cache freshness", () => {
@@ -291,6 +331,14 @@ describe("focus-immersive input parsing & SSRF whitelist", () => {
     expect(resolveUnmuteVolume(0, 72)).toBe(72);
     expect(resolveUnmuteVolume(0, 0)).toBe(65);
     expect(resolveUnmuteVolume(140, 50)).toBe(100);
+
+    // Audio sync drift threshold (avoids infinite seek <-> canplay loops when already in sync)
+    expect(computeAudioSyncTarget(10.4, 10.0, 120, 0.75)).toBeNull();
+    expect(computeAudioSyncTarget(10.75, 10.0, 120, 0.75)).toBeNull();
+    expect(computeAudioSyncTarget(12.5, 10.0, 120, 0.75)).toBe(12.5);
+    expect(computeAudioSyncTarget(125.0, 1.0, 120, 0.75)).toBe(5.0);
+    expect(computeAudioSyncTarget(5.0, 1.0, Number.NaN, 0.75)).toBeNull();
+    expect(computeAudioSyncTarget(5.0, 1.0, 0, 0.75)).toBeNull();
   });
 
   it("extracts YouTube video IDs and computes iframe embed box sizes across aspect ratios", () => {
