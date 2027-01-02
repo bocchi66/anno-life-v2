@@ -13,12 +13,15 @@ import {
   Copy,
   DatabaseBackup,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
+  Film,
   KeyRound,
   LayoutGrid,
   Loader2,
   Palette,
+  PlugZap,
   RotateCcw,
   ShieldCheck,
   SlidersHorizontal,
@@ -241,6 +244,33 @@ export function SettingsView({
   const [newPassword, setNewPassword] = useState("");
   const [passwordBusy, setPasswordBusy] = useState(false);
 
+  // TikHub API Key
+  const [tikhubDraft, setTikhubDraft] = useState("");
+  const [tikhubCleared, setTikhubCleared] = useState(false);
+  const [tikhubRevealed, setTikhubRevealed] = useState(false);
+  const [tikhubSaving, setTikhubSaving] = useState(false);
+  const [tikhubTesting, setTikhubTesting] = useState(false);
+  const [tikhubTestInfo, setTikhubTestInfo] = useState<{
+    apiKeyName: string | null;
+    email: string | null;
+    balance: number | null;
+  } | null>(null);
+  const tikhubMaskedValue = String(settings["tikhub.apiKey"] ?? "");
+  const tikhubConfigured = tikhubMaskedValue.length > 0;
+  const [biliCookieDraft, setBiliCookieDraft] = useState("");
+  const [biliCookieCleared, setBiliCookieCleared] = useState(false);
+  const [biliCookieRevealed, setBiliCookieRevealed] = useState(false);
+  const [biliCookieSaving, setBiliCookieSaving] = useState(false);
+  const [biliCookieTesting, setBiliCookieTesting] = useState(false);
+  const [biliCookieInfo, setBiliCookieInfo] = useState<{
+    uname: string | null;
+    isVip: boolean;
+    vipLabel: string | null;
+  } | null>(null);
+  const [biliGuideOpen, setBiliGuideOpen] = useState(false);
+  const biliCookieMaskedValue = String(settings["tikhub.bilibiliCookie"] ?? "");
+  const biliCookieConfigured = biliCookieMaskedValue.length > 0;
+
   const hiddenSet = new Set(hiddenModules);
   const enabledModuleCount = WORKBENCH_MODULES.length - hiddenSet.size;
 
@@ -409,6 +439,131 @@ export function SettingsView({
       toast.error(error instanceof Error ? error.message : "修改失败");
     } finally {
       setPasswordBusy(false);
+    }
+  }
+
+  async function saveTikHubKey() {
+    const trimmed = tikhubDraft.trim();
+    if (!tikhubCleared && !trimmed) {
+      toast.error("请输入新的 TikHub API Key，或点击清除后保存");
+      return;
+    }
+    setTikhubSaving(true);
+    try {
+      await apiFetch("/api/settings", {
+        method: "PATCH",
+        ...jsonBody({ "tikhub.apiKey": tikhubCleared ? "" : trimmed }),
+      });
+      toast.success(tikhubCleared ? "TikHub API Key 已清空" : "TikHub API Key 已加密保存");
+      setTikhubDraft("");
+      setTikhubCleared(false);
+      setTikhubRevealed(false);
+      setTikhubTestInfo(null);
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "保存 TikHub API Key 失败");
+    } finally {
+      setTikhubSaving(false);
+    }
+  }
+
+  async function testTikHubKey() {
+    const candidate = tikhubCleared ? "" : tikhubDraft.trim();
+    if (!candidate && !tikhubConfigured) {
+      toast.error("请先输入或保存 TikHub API Key");
+      return;
+    }
+    setTikhubTesting(true);
+    try {
+      const info = await apiFetch<{
+        ok: true;
+        apiKeyName: string | null;
+        email: string | null;
+        balance: number | null;
+        isActive: boolean;
+      }>("/api/settings/tikhub/test", {
+        method: "POST",
+        ...jsonBody(candidate ? { apiKey: candidate } : {}),
+      });
+      setTikhubTestInfo({
+        apiKeyName: info.apiKeyName,
+        email: info.email,
+        balance: info.balance,
+      });
+      toast.success(
+        `TikHub 连接成功${info.apiKeyName ? `（${info.apiKeyName}）` : ""}${
+          typeof info.balance === "number" ? ` · 余额 $${info.balance.toFixed(3)}` : ""
+        }`,
+      );
+    } catch (error) {
+      setTikhubTestInfo(null);
+      toast.error(error instanceof Error ? error.message : "TikHub 连接测试失败");
+    } finally {
+      setTikhubTesting(false);
+    }
+  }
+
+  async function saveBiliCookie() {
+    const trimmed = biliCookieDraft.trim();
+    if (!biliCookieCleared && !trimmed) {
+      toast.error("请输入 B 站 Cookie，或点击清除后保存");
+      return;
+    }
+    setBiliCookieSaving(true);
+    try {
+      await apiFetch("/api/settings", {
+        method: "PATCH",
+        ...jsonBody({ "tikhub.bilibiliCookie": biliCookieCleared ? "" : trimmed }),
+      });
+      toast.success(
+        biliCookieCleared
+          ? "B 站 Cookie 已清空，旧 B 站缓存已清除"
+          : "B 站 Cookie 已加密保存，旧 B 站视频缓存已自动失效刷新",
+      );
+      setBiliCookieDraft("");
+      setBiliCookieCleared(false);
+      setBiliCookieRevealed(false);
+      setBiliCookieInfo(null);
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "保存 B 站 Cookie 失败");
+    } finally {
+      setBiliCookieSaving(false);
+    }
+  }
+
+  async function testBiliCookie() {
+    const candidate = biliCookieCleared ? "" : biliCookieDraft.trim();
+    if (!candidate && !biliCookieConfigured) {
+      toast.error("请先输入或保存 B 站 Cookie");
+      return;
+    }
+    setBiliCookieTesting(true);
+    try {
+      const info = await apiFetch<{
+        ok: true;
+        uname: string | null;
+        isVip: boolean;
+        vipLabel: string | null;
+      }>("/api/settings/bilibili/test", {
+        method: "POST",
+        ...jsonBody(candidate ? { cookie: candidate } : {}),
+      });
+      setBiliCookieInfo({
+        uname: info.uname,
+        isVip: info.isVip,
+        vipLabel: info.vipLabel,
+      });
+      toast.success(
+        `B 站 Cookie 有效${info.uname ? `（${info.uname}）` : ""} · ${
+          info.isVip ? `大会员可解锁 1080P+/4K` : "已登录可解锁 720P/1080P"
+        }`,
+      );
+    } catch (error) {
+      setBiliCookieInfo(null);
+      toast.error(error instanceof Error ? error.message : "验证 B 站 Cookie 失败");
+    } finally {
+      setBiliCookieTesting(false);
     }
   }
 
@@ -927,6 +1082,378 @@ export function SettingsView({
                   <KeyRound className="size-3.5" />
                   {passwordBusy ? "更新中…" : "更新密码"}
                 </Button>
+              </div>
+            </div>
+          </section>
+
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 className="display flex items-center gap-2 text-2xl">
+                  <Film className="size-5" /> TikHub 视频解析 API
+                </h2>
+                <p className="mt-1 text-xs text-muted">
+                  用于「专注与金币 → 沉浸专注模式」解析哔哩哔哩、抖音、YouTube 视频背景流；密钥使用 AES-256-GCM 加密存库（或通过环境变量 TIKHUB_API_KEY 注入）。
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span
+                  className={cn(
+                    "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px]",
+                    tikhubConfigured
+                      ? "border-[var(--primitive-success-border)] bg-[var(--primitive-success-surface)] text-[var(--primitive-success)]"
+                      : "border-[var(--primitive-warning-border)] bg-[var(--primitive-warning-surface)] text-[var(--primitive-warning)]",
+                  )}
+                >
+                  <CircleDot className="size-2.5" />
+                  {tikhubConfigured ? "已配置" : "待配置"}
+                </span>
+                <a
+                  href="https://docs.tikhub.io/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-xs text-muted transition-colors hover:text-ink"
+                >
+                  接口文档
+                  <ExternalLink className="size-3" />
+                </a>
+              </div>
+            </div>
+
+            <div className="surface-card space-y-4 p-5">
+              <div className="space-y-1.5">
+                <Label htmlFor="setting-tikhub-key" className="text-xs font-medium text-ink">
+                  TikHub API Key
+                </Label>
+                <div className="relative">
+                  <Input
+                    id="setting-tikhub-key"
+                    type={tikhubRevealed ? "text" : "password"}
+                    value={tikhubDraft}
+                    onChange={(event) => {
+                      setTikhubCleared(false);
+                      setTikhubDraft(event.target.value);
+                    }}
+                    placeholder={
+                      tikhubCleared
+                        ? "保存后将清除已存储的 API Key"
+                        : tikhubConfigured
+                          ? tikhubMaskedValue
+                          : "粘贴你的 TikHub Bearer API Key（留空则不修改）"
+                    }
+                    autoComplete="off"
+                    className="pr-24"
+                  />
+                  <div className="absolute inset-y-0 right-1.5 flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setTikhubRevealed((prev) => !prev)}
+                      title={tikhubRevealed ? "隐藏明文" : "显示明文"}
+                      aria-label={tikhubRevealed ? "隐藏明文" : "显示明文"}
+                      className="grid size-7 place-items-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+                    >
+                      {tikhubRevealed ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                    </button>
+                    {tikhubDraft ? (
+                      <button
+                        type="button"
+                        onClick={() => void copyValue("tikhub.apiKey", tikhubDraft)}
+                        title="复制"
+                        aria-label="复制 TikHub API Key"
+                        className="grid size-7 place-items-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+                      >
+                        {copiedKey === "tikhub.apiKey" ? (
+                          <Check className="size-3.5 text-[var(--primitive-success)]" />
+                        ) : (
+                          <Copy className="size-3.5" />
+                        )}
+                      </button>
+                    ) : null}
+                    {tikhubCleared ? (
+                      <button
+                        type="button"
+                        onClick={() => setTikhubCleared(false)}
+                        title="撤销清除"
+                        aria-label="撤销清除 TikHub API Key"
+                        className="grid size-7 place-items-center rounded-md text-[var(--primitive-warning)] transition-colors hover:bg-surface-2"
+                      >
+                        <RotateCcw className="size-3.5" />
+                      </button>
+                    ) : tikhubDraft || tikhubConfigured ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (tikhubDraft) {
+                            setTikhubDraft("");
+                          } else if (tikhubConfigured) {
+                            setTikhubCleared(true);
+                          }
+                        }}
+                        title="清除配置"
+                        aria-label="清除 TikHub API Key"
+                        className="grid size-7 place-items-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-[var(--apple-red)]"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+                <p
+                  className={cn(
+                    "text-xs",
+                    tikhubCleared ? "text-[var(--primitive-warning)]" : "text-muted",
+                  )}
+                >
+                  {tikhubCleared
+                    ? "已标记清空，点击「保存 Key」后生效。"
+                    : "不会在页面回显完整密钥；支持直接填写后先点「测试连接」验证有效性。"}
+                </p>
+              </div>
+
+              {tikhubTestInfo ? (
+                <div className="rounded-xl border border-[var(--primitive-success-border)] bg-[var(--primitive-success-surface)] px-3.5 py-2.5 text-xs text-[var(--primitive-success)]">
+                  连接正常
+                  {tikhubTestInfo.apiKeyName ? ` · 密钥名：${tikhubTestInfo.apiKeyName}` : ""}
+                  {tikhubTestInfo.email ? ` · 账号：${tikhubTestInfo.email}` : ""}
+                  {typeof tikhubTestInfo.balance === "number"
+                    ? ` · 当前余额：$${tikhubTestInfo.balance.toFixed(3)}`
+                    : ""}
+                </div>
+              ) : null}
+
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void testTikHubKey()}
+                  disabled={tikhubTesting || tikhubSaving || (!tikhubDraft.trim() && !tikhubConfigured)}
+                >
+                  {tikhubTesting ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <PlugZap className="size-3.5" />
+                  )}
+                  测试连接
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="accent"
+                  onClick={() => void saveTikHubKey()}
+                  disabled={tikhubSaving || (!tikhubDraft.trim() && !tikhubCleared)}
+                >
+                  {tikhubSaving ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Check className="size-3.5" />
+                  )}
+                  保存 Key
+                </Button>
+              </div>
+
+              <div className="space-y-1.5 border-t border-line/70 pt-4">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="setting-bili-cookie" className="text-xs font-medium text-ink">
+                    B 站 Cookie（可选 · 解锁 720P / 1080P / 4K 高清）
+                  </Label>
+                  <span
+                    className={cn(
+                      "inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]",
+                      biliCookieConfigured
+                        ? "border-[var(--primitive-success-border)] bg-[var(--primitive-success-surface)] text-[var(--primitive-success)]"
+                        : "border-line bg-surface-2 text-muted",
+                    )}
+                  >
+                    {biliCookieConfigured ? "已配置" : "未配置"}
+                  </span>
+                </div>
+                <div className="relative">
+                  <Input
+                    id="setting-bili-cookie"
+                    type={biliCookieRevealed ? "text" : "password"}
+                    value={biliCookieDraft}
+                    onChange={(event) => {
+                      setBiliCookieCleared(false);
+                      setBiliCookieDraft(event.target.value);
+                    }}
+                    placeholder={
+                      biliCookieCleared
+                        ? "保存后将清除已存储的 B 站 Cookie"
+                        : biliCookieConfigured
+                          ? biliCookieMaskedValue
+                          : "可选：粘贴包含 SESSDATA 的 B 站 Cookie（留空默认 480P）"
+                    }
+                    autoComplete="off"
+                    className="pr-20"
+                  />
+                  <div className="absolute inset-y-0 right-1.5 flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setBiliCookieRevealed((prev) => !prev)}
+                      title={biliCookieRevealed ? "隐藏明文" : "显示明文"}
+                      aria-label={biliCookieRevealed ? "隐藏明文" : "显示明文"}
+                      className="grid size-7 place-items-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+                    >
+                      {biliCookieRevealed ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                    </button>
+                    {biliCookieCleared ? (
+                      <button
+                        type="button"
+                        onClick={() => setBiliCookieCleared(false)}
+                        title="撤销清除"
+                        aria-label="撤销清除 B 站 Cookie"
+                        className="grid size-7 place-items-center rounded-md text-[var(--primitive-warning)] transition-colors hover:bg-surface-2"
+                      >
+                        <RotateCcw className="size-3.5" />
+                      </button>
+                    ) : biliCookieDraft || biliCookieConfigured ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (biliCookieDraft) {
+                            setBiliCookieDraft("");
+                          } else if (biliCookieConfigured) {
+                            setBiliCookieCleared(true);
+                          }
+                        }}
+                        title="清除配置"
+                        aria-label="清除 B 站 Cookie"
+                        className="grid size-7 place-items-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-[var(--apple-red)]"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+                {biliCookieInfo ? (
+                  <div className="rounded-xl border border-[var(--primitive-success-border)] bg-[var(--primitive-success-surface)] px-3 py-2 text-xs text-[var(--primitive-success)]">
+                    B 站登录有效
+                    {biliCookieInfo.uname ? ` · 昵称：${biliCookieInfo.uname}` : ""}
+                    {biliCookieInfo.isVip
+                      ? ` · ${biliCookieInfo.vipLabel || "大会员"}（可解锁 1080P+ / 1080P60 / 4K）`
+                      : " · 普通登录账号（可解锁 720P / 1080P）"}
+                  </div>
+                ) : null}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <p
+                    className={cn(
+                      "text-xs",
+                      biliCookieCleared ? "text-[var(--primitive-warning)]" : "text-muted",
+                    )}
+                  >
+                    {biliCookieCleared
+                      ? "已标记清空，点击「保存 Cookie」后生效。"
+                      : "支持直接粘贴裸 SESSDATA 值（保存时自动补全 SESSDATA=）或完整 Cookie，保存后自动清除旧 480P 缓存。"}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void testBiliCookie()}
+                      disabled={
+                        biliCookieTesting ||
+                        biliCookieSaving ||
+                        (!biliCookieDraft.trim() && !biliCookieConfigured)
+                      }
+                    >
+                      {biliCookieTesting ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <PlugZap className="size-3.5" />
+                      )}
+                      验证 Cookie
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void saveBiliCookie()}
+                      disabled={biliCookieSaving || (!biliCookieDraft.trim() && !biliCookieCleared)}
+                    >
+                      {biliCookieSaving ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <Check className="size-3.5" />
+                      )}
+                      保存 Cookie
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    aria-expanded={biliGuideOpen}
+                    onClick={() => setBiliGuideOpen((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent)] transition-opacity hover:opacity-80"
+                  >
+                    <ChevronDown
+                      className={cn(
+                        "size-3.5 transition-transform duration-200",
+                        biliGuideOpen && "rotate-180",
+                      )}
+                    />
+                    如何获取 B 站 Cookie？（含详细操作步骤）
+                  </button>
+
+                  {biliGuideOpen ? (
+                    <div className="mt-2.5 space-y-3 rounded-xl border border-line bg-surface-2/45 p-3.5 text-xs leading-relaxed text-muted">
+                      <div className="space-y-1">
+                        <p className="font-medium text-ink">方式一（推荐 · 仅复制 SESSDATA，最简洁安全）</p>
+                        <ol className="list-decimal space-y-1 pl-4">
+                          <li>
+                            用电脑浏览器打开并登录{" "}
+                            <span className="font-mono text-ink">www.bilibili.com</span>（确保右上角已显示头像）。
+                          </li>
+                          <li>
+                            在 B 站页面按 <kbd className="rounded border border-line bg-surface px-1 py-0.5 font-mono text-[11px] text-ink">F12</kbd>（Mac 按{" "}
+                            <kbd className="rounded border border-line bg-surface px-1 py-0.5 font-mono text-[11px] text-ink">⌘+⌥+I</kbd>）打开开发者工具。
+                          </li>
+                          <li>
+                            切换到顶部 <strong className="text-ink">Application（应用）</strong> 标签（若看不到可点击右侧 <span className="font-mono">&gt;&gt;</span> 折叠菜单）。
+                          </li>
+                          <li>
+                            在左侧栏展开 <strong className="text-ink">Storage → Cookies</strong>，点击{" "}
+                            <span className="font-mono text-ink">https://www.bilibili.com</span>。
+                          </li>
+                          <li>
+                            在右侧列表中找到名称为 <span className="font-mono font-medium text-ink">SESSDATA</span> 的那一行，双击其 <strong className="text-ink">Value（值）</strong> 完整复制。
+                          </li>
+                          <li>
+                            按下方格式拼接后粘贴到上面输入框并点击「保存 Cookie」：
+                            <code className="mt-1 block overflow-x-auto rounded-lg border border-line bg-surface px-2.5 py-1.5 font-mono text-[11px] text-ink">
+                              SESSDATA=粘贴你复制的值
+                            </code>
+                          </li>
+                        </ol>
+                      </div>
+
+                      <div className="space-y-1 border-t border-line/60 pt-2.5">
+                        <p className="font-medium text-ink">方式二（通过网络请求复制完整 Cookie）</p>
+                        <ol className="list-decimal space-y-1 pl-4">
+                          <li>
+                            在开发者工具切到 <strong className="text-ink">Network（网络）</strong> 标签，按{" "}
+                            <kbd className="rounded border border-line bg-surface px-1 py-0.5 font-mono text-[11px] text-ink">F5</kbd> 刷新一次 B 站首页。
+                          </li>
+                          <li>
+                            任意点开一条域名为 <span className="font-mono">www.bilibili.com</span> 的请求，右侧切到 <strong className="text-ink">Headers（标头）</strong>。
+                          </li>
+                          <li>
+                            向下滚动找到 <strong className="text-ink">Request Headers（请求标头）</strong> 中的{" "}
+                            <span className="font-mono font-medium text-ink">Cookie:</span> 整行值，完整复制并粘贴到上方输入框保存即可。
+                          </li>
+                        </ol>
+                      </div>
+
+                      <p className="border-t border-line/60 pt-2 text-[11px] text-muted">
+                        说明：普通 B 站登录 Cookie 可解锁 720P / 1080P；大会员账号 Cookie 可额外解锁 1080P+ / 1080P60 / 4K。Cookie 经服务端 AES-256-GCM 加密保存，请勿泄露给他人；如退出登录导致失效，重新按上述步骤复制覆盖即可。
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
               </div>
             </div>
           </section>

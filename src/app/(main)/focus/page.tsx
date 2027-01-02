@@ -6,6 +6,7 @@ import {
   serializeShopReward,
 } from "@/features/focus/types";
 import { getFocusOverview } from "@/lib/focus";
+import { getFocusImmersiveState } from "@/lib/focus-immersive-server";
 import { todayISO } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "专注与金币商店" };
@@ -13,7 +14,10 @@ export const dynamic = "force-dynamic";
 
 export default async function FocusPage() {
   const todayYmd = todayISO();
-  const overview = await getFocusOverview(todayYmd);
+  const [overview, immersiveState] = await Promise.all([
+    getFocusOverview(todayYmd),
+    getFocusImmersiveState(),
+  ]);
 
   return (
     <FocusWorkspace
@@ -23,6 +27,7 @@ export default async function FocusPage() {
       initialLedger={overview.ledger.map(serializeCoinLedgerEntry)}
       initialSummary={overview.summary}
       initialConfig={overview.config}
+      initialImmersive={immersiveState}
       tasks={overview.tasks}
       projects={overview.projects}
     />

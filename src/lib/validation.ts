@@ -885,6 +885,26 @@ export const focusCoinConfigPatchSchema = z.object({
   abortedCoinRatioPercent: z.number().int().min(0).max(100).optional(),
 });
 
+export const focusImmersivePrefsPatchSchema = z.object({
+  backgroundType: z.enum(["wallpaper", "video"]).optional(),
+  backgroundId: z.string().trim().min(1).max(120).optional(),
+  dimOpacity: z.number().int().min(0).max(85).optional(),
+  blurPx: z.number().int().min(0).max(24).optional(),
+  volume: z.number().int().min(0).max(100).optional(),
+  muted: z.boolean().optional(),
+  preferredQuality: z.enum(["auto", "2160p", "1080p", "720p", "480p", "360p"]).optional(),
+  widgetScale: z.number().int().min(60).max(150).optional(),
+  widgetPosX: z.number().int().min(10).max(90).optional(),
+  widgetPosY: z.number().int().min(14).max(86).optional(),
+  widgetGlass: z.boolean().optional(),
+  widgetGlassOpacity: z.number().int().min(10).max(80).optional(),
+  videoFitMode: z.enum(["smart", "ambient", "contain", "cover"]).optional(),
+});
+
+export const focusVideoParseSchema = z.object({
+  input: z.string().trim().min(1, "请输入视频链接或分享口令").max(2000),
+});
+
 export const coinAdjustSchema = z.object({
   delta: z
     .number()

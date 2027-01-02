@@ -36,6 +36,47 @@ function resolveEditorMode(
   return "split";
 }
 
+function syncTextareaHeightPreservingScroll(
+  el: HTMLTextAreaElement,
+  minHeightPx: number,
+) {
+  const scrollSnapshots: Array<{ node: HTMLElement; top: number; left: number }> = [];
+  let cursor = el.parentElement;
+  while (cursor) {
+    const style = window.getComputedStyle(cursor);
+    const oy = style.overflowY;
+    const ox = style.overflowX;
+    if (
+      oy === "auto" ||
+      oy === "scroll" ||
+      oy === "overlay" ||
+      ox === "auto" ||
+      ox === "scroll" ||
+      ox === "overlay"
+    ) {
+      scrollSnapshots.push({
+        node: cursor,
+        top: cursor.scrollTop,
+        left: cursor.scrollLeft,
+      });
+    }
+    cursor = cursor.parentElement;
+  }
+  const winX = window.scrollX;
+  const winY = window.scrollY;
+
+  el.style.height = "auto";
+  el.style.height = `${Math.max(minHeightPx, el.scrollHeight + 2)}px`;
+
+  for (const snap of scrollSnapshots) {
+    if (snap.node.scrollTop !== snap.top) snap.node.scrollTop = snap.top;
+    if (snap.node.scrollLeft !== snap.left) snap.node.scrollLeft = snap.left;
+  }
+  if (window.scrollX !== winX || window.scrollY !== winY) {
+    window.scrollTo(winX, winY);
+  }
+}
+
 export function TaskMarkdownEditor({
   value,
   onChange,
@@ -76,9 +117,24 @@ export function TaskMarkdownEditor({
   useLayoutEffect(() => {
     const el = textareaRef.current;
     if (!el || !autoResize || mode === "preview") return;
-    el.style.height = "auto";
-    el.style.height = `${Math.max(minHeightPx, el.scrollHeight + 2)}px`;
+    syncTextareaHeightPreservingScroll(el, minHeightPx);
   }, [value, mode, minHeightPx, autoResize]);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el || !autoResize || mode === "preview" || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    let lastWidth = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth !== lastWidth) {
+        lastWidth = el.clientWidth;
+        syncTextareaHeightPreservingScroll(el, minHeightPx);
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [mode, minHeightPx, autoResize]);
 
   function applyTextEdit(nextValue: string, selectionStart: number, selectionEnd: number) {
     onChange(nextValue);
@@ -315,7 +371,7 @@ export function TaskMarkdownEditor({
             </ToolbarBtn>
           </div>
         ) : (
-          <span className="text-[11px] text-muted">点击正文可编辑，点击图片可放大</span>
+          <span className="text-[11px] text-muted">双击正文进入编辑，点击图片可放大</span>
         )}
       </div>
 
@@ -375,9 +431,8 @@ export function TaskMarkdownEditor({
         />
       ) : (
         <div
-          role="button"
           tabIndex={0}
-          onClick={() => {
+          onDoubleClick={() => {
             setMode("edit");
             window.setTimeout(() => textareaRef.current?.focus(), 20);
           }}
@@ -386,15 +441,16 @@ export function TaskMarkdownEditor({
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
               setMode("edit");
+              window.setTimeout(() => textareaRef.current?.focus(), 20);
             }
           }}
           style={{ minHeight: `${minHeightPx}px` }}
-          className="cursor-text rounded-xl border border-line/70 bg-surface-2/20 px-4 py-3.5 text-sm leading-relaxed text-ink transition-colors hover:border-line-strong hover:bg-surface-2/35"
+          className="select-text rounded-xl border border-line/70 bg-surface-2/20 px-4 py-3.5 text-sm leading-relaxed text-ink transition-colors hover:border-line-strong hover:bg-surface-2/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
         >
           {value.trim() ? (
             <MarkdownContent content={value} />
           ) : (
-            <p className="py-4 text-sm text-muted/65">暂无详细内容，点击此处添加 Markdown 说明…</p>
+            <p className="py-4 text-sm text-muted/65">暂无详细内容，双击此处添加 Markdown 说明…</p>
           )}
         </div>
       )}

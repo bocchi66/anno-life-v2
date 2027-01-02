@@ -1,8 +1,10 @@
 import { desc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { fail, handleRouteError, ok, readJson } from "@/lib/api";
+import { invalidateBilibiliVideoCache } from "@/lib/focus-immersive-server";
 import { rejectRevokedSession } from "@/lib/session";
 import { publicSettings, SECRET_SETTING_KEYS, SETTING_DEFAULTS, setSettings } from "@/lib/settings";
+import { normalizeBilibiliCookie } from "@/lib/tikhub";
 import {
   parseHiddenModules,
   resolveDefaultHomePath,
@@ -95,6 +97,8 @@ export async function PATCH(request: Request) {
         patch[key] = serializeHiddenModules(parseHiddenModules(value));
       } else if (key === "workbench.sidebarArchiveOpen") {
         patch[key] = Boolean(value);
+      } else if (key === "tikhub.bilibiliCookie" && typeof value === "string") {
+        patch[key] = value.trim() ? normalizeBilibiliCookie(value) : "";
       } else {
         patch[key] = value;
       }
@@ -102,6 +106,9 @@ export async function PATCH(request: Request) {
     if (!Object.keys(patch).length) return fail("VALIDATION_ERROR", "没有可更新的设置项", 422);
 
     await setSettings(patch);
+    if ("tikhub.bilibiliCookie" in patch) {
+      await invalidateBilibiliVideoCache();
+    }
     return ok({ updated: Object.keys(patch) });
   } catch (error) {
     return handleRouteError(error);

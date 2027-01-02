@@ -11,6 +11,7 @@ import {
   Gift,
   History,
   ListTodo,
+  Maximize2,
   Pause,
   Play,
   Plus,
@@ -33,7 +34,14 @@ import { Select } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { apiFetch, jsonBody } from "@/lib/client-api";
+import {
+  DEFAULT_FOCUS_IMMERSIVE_PREFS,
+  FOCUS_MAX_CUSTOM_WALLPAPERS,
+  PRESET_WALLPAPERS,
+  type FocusImmersiveState,
+} from "@/lib/focus-immersive";
 import { cn, formatDate } from "@/lib/utils";
+import { FocusImmersiveOverlay } from "./focus-immersive-overlay";
 import { FocusSettingsDialog } from "./focus-settings-dialog";
 import {
   COIN_SOURCE_META,
@@ -91,6 +99,7 @@ export function FocusWorkspace({
   initialLedger,
   initialSummary,
   initialConfig = DEFAULT_FOCUS_COIN_CONFIG,
+  initialImmersive,
   tasks,
   projects,
 }: {
@@ -100,6 +109,7 @@ export function FocusWorkspace({
   initialLedger: CoinLedgerItem[];
   initialSummary: FocusSummaryData;
   initialConfig?: FocusCoinConfig;
+  initialImmersive?: FocusImmersiveState;
   tasks: TaskOption[];
   projects: ProjectOption[];
 }) {
@@ -110,7 +120,23 @@ export function FocusWorkspace({
   const [summary, setSummary] = useState<FocusSummaryData>(initialSummary);
   const [focusConfig, setFocusConfig] = useState<FocusCoinConfig>(initialConfig);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [immersiveOpen, setImmersiveOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"shop" | "sessions" | "ledger">("shop");
+
+  const resolvedInitialImmersive = useMemo<FocusImmersiveState>(
+    () =>
+      initialImmersive ?? {
+        prefs: DEFAULT_FOCUS_IMMERSIVE_PREFS,
+        wallpapers: [...PRESET_WALLPAPERS],
+        customWallpaperCount: 0,
+        maxCustomWallpapers: FOCUS_MAX_CUSTOM_WALLPAPERS,
+        presets: [],
+        history: [],
+        tikhubConfigured: false,
+        bilibiliCookieConfigured: false,
+      },
+    [initialImmersive],
+  );
 
   // Pomodoro / Stopwatch Timer State
   const [mode, setMode] = useState<TimerMode>("countdown");
@@ -554,6 +580,10 @@ export function FocusWorkspace({
               {summary.coinBalance}
             </span>
           </div>
+          <Button type="button" variant="accent" onClick={() => setImmersiveOpen(true)}>
+            <Maximize2 className="size-4" />
+            沉浸专注
+          </Button>
           <Button type="button" variant="outline" onClick={() => setSettingsOpen(true)}>
             <Settings2 className="size-4" />
             自定义设置
@@ -754,6 +784,15 @@ export function FocusWorkspace({
                   </Button>
                 </>
               ) : null}
+              <Button
+                type="button"
+                size="lg"
+                variant="outline"
+                onClick={() => setImmersiveOpen(true)}
+              >
+                <Maximize2 className="size-4" />
+                沉浸全屏
+              </Button>
             </div>
           </div>
 
@@ -1220,6 +1259,34 @@ export function FocusWorkspace({
         onOpenChange={setSettingsOpen}
         config={focusConfig}
         onSaved={setFocusConfig}
+      />
+      <FocusImmersiveOverlay
+        open={immersiveOpen}
+        onClose={() => setImmersiveOpen(false)}
+        initialState={resolvedInitialImmersive}
+        mode={mode}
+        onModeChange={(nextMode) => {
+          if (timerState === "idle") setMode(nextMode);
+        }}
+        plannedMin={plannedMin}
+        onSelectPresetMin={applyPresetMinutes}
+        focusTitle={focusTitle}
+        linkedLabel={
+          tasks.find((t) => t.id === selectedTaskId)?.title ??
+          projects.find((p) => p.id === selectedProjectId)?.title ??
+          null
+        }
+        timerState={timerState}
+        displaySeconds={displaySeconds}
+        elapsedSec={elapsedSec}
+        progressPct={progressPct}
+        projectedCoins={projectedCoins}
+        minMinutesForCoins={focusConfig.minMinutesForCoins}
+        submittingSession={submittingSession}
+        onStart={startTimer}
+        onPause={pauseTimer}
+        onSettle={() => void settleNow()}
+        onReset={resetTimer}
       />
       <Dialog open={rewardDialogOpen} onOpenChange={setRewardDialogOpen}>
         <DialogContent

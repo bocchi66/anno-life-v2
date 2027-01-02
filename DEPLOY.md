@@ -9,7 +9,7 @@
 - Linux 服务器（x86_64 / arm64 均可），已安装 Docker 24+ 与 Docker Compose v2（`docker compose version` 可用）。
 - 宝塔面板已安装 Nginx。
 - 一个已解析到服务器 IP 的域名（HTTPS 在宝塔中申请）。
-- 项目目录示例：`/www/wwwroot/anno-life-v2`。
+- 项目目录示例：`/www/wwwroot/anon-life`。
 
 检查：
 
@@ -22,15 +22,15 @@ docker compose version
 
 任选其一：
 
-- 宝塔「文件」上传项目压缩包，解压到 `/www/wwwroot/anno-life-v2`；
-- 或在服务器终端 `git clone <你的仓库地址> /www/wwwroot/anno-life-v2`。
+- 宝塔「文件」上传项目压缩包，解压到 `/www/wwwroot/anon-life`；
+- 或在服务器终端 `git clone <你的仓库地址> /www/wwwroot/anon-life`。
 
 上传/克隆时不要带上本地的 `.data/`、`.next/`、`node_modules/`、`.env`；这些已经在 `.dockerignore` 中排除。
 
 进入目录：
 
 ```bash
-cd /www/wwwroot/anno-life-v2
+cd /www/wwwroot/anon-life
 ```
 
 ## 2. 创建生产环境变量
@@ -117,7 +117,7 @@ proxy_http_version 1.1;
 手动备份：
 
 ```bash
-cd /www/wwwroot/anno-life-v2
+cd /www/wwwroot/anon-life
 docker compose exec -T db pg_dump -U anon -d anonlife > "backup-$(date +%F-%H%M).sql"
 ```
 
@@ -132,7 +132,7 @@ cat backup-2026-01-01-1200.sql | docker compose exec -T db psql -U anon -d anonl
 ## 6. 更新版本
 
 ```bash
-cd /www/wwwroot/anno-life-v2
+cd /www/wwwroot/anon-life
 git pull                       # 如果使用 Git 部署
 docker compose up -d --build
 docker compose ps

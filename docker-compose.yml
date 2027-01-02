@@ -17,7 +17,7 @@ services:
       retries: 10
 
   app:
-    image: ${APP_IMAGE:-ghcr.io/bocchi66/anno-life-v2:latest}
+    image: ${APP_IMAGE:-ghcr.io/bocchi66/anon-life:latest}
     restart: unless-stopped
     depends_on:
       db:

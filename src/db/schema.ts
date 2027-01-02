@@ -918,6 +918,46 @@ export const coinLedger = pgTable(
   ],
 );
 
+export interface FocusVideoStreamVariant {
+  key: string;
+  label: string;
+  height: number;
+  bandwidth?: number | null;
+  videoUrl: string;
+  audioUrl: string | null;
+}
+
+export const focusVideoBackgrounds = pgTable(
+  "focus_video_backgrounds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    presetKey: text("preset_key"),
+    isPreset: boolean("is_preset").notNull().default(false),
+    platform: text("platform").notNull(),
+    canonicalKey: text("canonical_key").notNull(),
+    sourceUrl: text("source_url").notNull(),
+    rawInput: text("raw_input"),
+    title: text("title").notNull(),
+    author: text("author"),
+    coverUrl: text("cover_url"),
+    durationSec: integer("duration_sec"),
+    videoStreamUrl: text("video_stream_url"),
+    audioStreamUrl: text("audio_stream_url"),
+    streamVariants: jsonb("stream_variants").$type<FocusVideoStreamVariant[] | null>(),
+    streamQuality: text("stream_quality"),
+    streamExpiresAt: timestamp("stream_expires_at", { withTimezone: true }),
+    lastParsedAt: timestamp("last_parsed_at", { withTimezone: true }),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("focus_video_bg_preset_key_idx").on(t.presetKey),
+    uniqueIndex("focus_video_bg_preset_canonical_idx").on(t.isPreset, t.canonicalKey),
+    index("focus_video_bg_created_idx").on(t.isPreset, t.createdAt),
+  ],
+);
+
 /* ---------------------------------------------------------------- types  */
 
 export type Item = typeof items.$inferSelect;
@@ -975,6 +1015,7 @@ export type WorkoutLog = typeof workoutLogs.$inferSelect;
 export type FocusSession = typeof focusSessions.$inferSelect;
 export type ShopReward = typeof shopRewards.$inferSelect;
 export type CoinLedgerEntry = typeof coinLedger.$inferSelect;
+export type FocusVideoBackground = typeof focusVideoBackgrounds.$inferSelect;
 export type FinanceTxType = (typeof financeTxTypeEnum.enumValues)[number];
 export type AssetKind = string;
 export type AssetStatus = string;

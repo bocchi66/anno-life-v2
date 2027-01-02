@@ -19,6 +19,12 @@ import {
   type FocusCoinConfig,
 } from "./focus-config";
 import {
+  normalizeFocusImmersivePrefs,
+  parseFocusImmersivePrefs,
+  serializeFocusImmersivePrefs,
+  type FocusImmersivePrefs,
+} from "./focus-immersive";
+import {
   normalizeLifeCalendarPrefs,
   parseLifeCalendarPrefs,
   serializeLifeCalendarPrefs,
@@ -58,6 +64,8 @@ export const SECRET_SETTING_KEYS = new Set([
   "googlebooks.key",
   "igdb.clientId",
   "igdb.clientSecret",
+  "tikhub.apiKey",
+  "tikhub.bilibiliCookie",
 ]);
 
 export const SETTING_DEFAULTS: Record<string, string | number | boolean> = {
@@ -75,6 +83,7 @@ export const SETTING_DEFAULTS: Record<string, string | number | boolean> = {
   "finance.config": "",
   "assets.config": "",
   "focus.config": "",
+  "focus.immersivePrefs": "",
   "reading.goal": 0,
   "sync.steamDaily": true,
   "sync.metadataWeekly": true,
@@ -86,6 +95,8 @@ export const SETTING_DEFAULTS: Record<string, string | number | boolean> = {
   "igdb.clientId": "",
   "igdb.clientSecret": "",
   "bangumi.userAgent": "anon-life/0.2 (personal self-hosted)",
+  "tikhub.apiKey": "",
+  "tikhub.bilibiliCookie": "",
 };
 
 export const ENV_FALLBACKS: Record<string, string | undefined> = {
@@ -97,6 +108,8 @@ export const ENV_FALLBACKS: Record<string, string | undefined> = {
   "igdb.clientSecret": process.env.TWITCH_CLIENT_SECRET,
   "bangumi.userAgent": process.env.BANGUMI_USER_AGENT,
   "app.imageDir": process.env.IMAGE_STORAGE_DIR,
+  "tikhub.apiKey": process.env.TIKHUB_API_KEY,
+  "tikhub.bilibiliCookie": process.env.BILIBILI_COOKIE,
 };
 
 export type SettingsMap = Record<string, string | number | boolean>;
@@ -488,6 +501,77 @@ export async function saveLifeCalendarPrefs(
     .onConflictDoUpdate({
       target: schema.settings.key,
       set: { value: encode("lifeCalendar.prefs", serialized), updatedAt: now },
+    });
+  invalidateSettingsCache(dbOverride);
+  return next;
+}
+
+export async function getTikHubApiKey(dbOverride?: DB): Promise<string> {
+  if (!dbOverride) {
+    const raw = await getSetting("tikhub.apiKey", "");
+    return String(raw ?? "").trim();
+  }
+  const [row] = await dbOverride
+    .select()
+    .from(schema.settings)
+    .where(eq(schema.settings.key, "tikhub.apiKey"))
+    .limit(1);
+  const decoded = row ? decode("tikhub.apiKey", row.value) : undefined;
+  const resolved = decoded ?? ENV_FALLBACKS["tikhub.apiKey"] ?? "";
+  return String(resolved).trim();
+}
+
+export async function getBilibiliCookie(dbOverride?: DB): Promise<string> {
+  if (!dbOverride) {
+    const raw = await getSetting("tikhub.bilibiliCookie", "");
+    return String(raw ?? "").trim();
+  }
+  const [row] = await dbOverride
+    .select()
+    .from(schema.settings)
+    .where(eq(schema.settings.key, "tikhub.bilibiliCookie"))
+    .limit(1);
+  const decoded = row ? decode("tikhub.bilibiliCookie", row.value) : undefined;
+  const resolved = decoded ?? ENV_FALLBACKS["tikhub.bilibiliCookie"] ?? "";
+  return String(resolved).trim();
+}
+
+export async function getFocusImmersivePrefs(dbOverride?: DB): Promise<FocusImmersivePrefs> {
+  if (!dbOverride) {
+    const raw = await getSetting("focus.immersivePrefs", "");
+    return parseFocusImmersivePrefs(raw);
+  }
+  const [row] = await dbOverride
+    .select()
+    .from(schema.settings)
+    .where(eq(schema.settings.key, "focus.immersivePrefs"))
+    .limit(1);
+  const decoded = row ? decode("focus.immersivePrefs", row.value) : "";
+  return parseFocusImmersivePrefs(decoded);
+}
+
+export async function saveFocusImmersivePrefs(
+  patch: Partial<FocusImmersivePrefs>,
+  dbOverride?: DB,
+): Promise<FocusImmersivePrefs> {
+  const current = await getFocusImmersivePrefs(dbOverride);
+  const next = normalizeFocusImmersivePrefs({ ...current, ...patch });
+  const serialized = serializeFocusImmersivePrefs(next);
+  if (!dbOverride) {
+    await setSettings({ "focus.immersivePrefs": serialized });
+    return next;
+  }
+  const now = new Date();
+  await dbOverride
+    .insert(schema.settings)
+    .values({
+      key: "focus.immersivePrefs",
+      value: encode("focus.immersivePrefs", serialized),
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: schema.settings.key,
+      set: { value: encode("focus.immersivePrefs", serialized), updatedAt: now },
     });
   invalidateSettingsCache(dbOverride);
   return next;

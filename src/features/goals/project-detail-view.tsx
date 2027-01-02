@@ -1,14 +1,17 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowDownWideNarrow,
   ArrowLeft,
+  ArrowUpNarrowWide,
   CalendarDays,
   Check,
   Edit3,
+  GripVertical,
   Plus,
   Repeat,
   RotateCcw,
@@ -34,7 +37,12 @@ import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/skeleton";
-import { TaskDetailSheet, type TaskSavePatch } from "@/features/tasks/task-detail-sheet";
+import type { TaskCreatePayload, TaskSavePatch } from "@/features/tasks/task-notion-modal";
+
+const TaskNotionModal = dynamic(
+  () => import("@/features/tasks/task-notion-modal").then((m) => m.TaskNotionModal),
+  { ssr: false },
+);
 import {
   PRIORITY_META,
   formatRecurrenceLabel,
@@ -45,6 +53,14 @@ import {
   type TaskSubtaskItem,
 } from "@/features/tasks/types";
 import { apiFetch, jsonBody } from "@/lib/client-api";
+import {
+  computeManualReorderUpdates,
+  isTaskClosed,
+  sortProjectTasks,
+  type ProjectTaskSortBy,
+  type SortDirection,
+} from "@/lib/project-task-sort";
+import { DEFAULT_TASK_CATEGORIES, type TaskCategoryOption } from "@/lib/task-categories";
 import { cn, todayISO } from "@/lib/utils";
 import {
   PROJECT_STATUS_META,
@@ -54,16 +70,20 @@ import {
   type ProjectDetailItem,
 } from "./types";
 
+const PROJECT_TASK_SORT_STORAGE_KEY = "anon.projectTasks.sort";
+
 export function ProjectDetailView({
   initialDetail,
   areas,
   goals,
+  initialCategories = DEFAULT_TASK_CATEGORIES,
   projectOptions,
   goalOptions,
 }: {
   initialDetail: ProjectDetailItem;
   areas: FocusAreaItem[];
   goals: GoalItem[];
+  initialCategories?: TaskCategoryOption[];
   projectOptions: Array<{ id: string; title: string; goalId: string | null }>;
   goalOptions: Array<{ id: string; title: string }>;
 }) {
@@ -74,16 +94,73 @@ export function ProjectDetailView({
   const [deleteTaskBusy, setDeleteTaskBusy] = useState(false);
   const [project, setProject] = useState<ProjectDetailItem>(initialDetail);
   const [tasks, setTasks] = useState<TaskItem[]>(initialDetail.tasks);
+  const [categories, setCategories] = useState<TaskCategoryOption[]>(initialCategories);
+
+  const [sortBy, setSortBy] = useState<ProjectTaskSortBy>("manual");
+  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
+  const sortHydratedRef = useRef(false);
+  const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null);
+  const [dropTargetTaskId, setDropTargetTaskId] = useState<string | null>(null);
 
   const [quickTitle, setQuickTitle] = useState("");
   const [quickPriority, setQuickPriority] = useState<TaskPriority>("p2");
   const [creatingTask, setCreatingTask] = useState(false);
 
+  const [hasOpenedTaskModal, setHasOpenedTaskModal] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const editingTask = useMemo(
     () => tasks.find((t) => t.id === editingTaskId) ?? null,
     [tasks, editingTaskId],
   );
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(PROJECT_TASK_SORT_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { sortBy?: unknown; direction?: unknown };
+        const validKeys: ProjectTaskSortBy[] = [
+          "manual",
+          "priority",
+          "dueDate",
+          "updatedAt",
+          "createdAt",
+          "title",
+        ];
+        if (typeof parsed.sortBy === "string" && validKeys.includes(parsed.sortBy as ProjectTaskSortBy)) {
+          setSortBy(parsed.sortBy as ProjectTaskSortBy);
+        }
+        if (parsed.direction === "asc" || parsed.direction === "desc") {
+          setSortDirection(parsed.direction);
+        }
+      }
+    } catch {
+      // ignore storage errors
+    } finally {
+      sortHydratedRef.current = true;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!sortHydratedRef.current) return;
+    try {
+      window.localStorage.setItem(
+        PROJECT_TASK_SORT_STORAGE_KEY,
+        JSON.stringify({ sortBy, direction: sortDirection }),
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [sortBy, sortDirection]);
+
+  const sortedTasks = useMemo(
+    () => sortProjectTasks(tasks, sortBy, sortDirection),
+    [tasks, sortBy, sortDirection],
+  );
+
+  function openTaskEditor(taskId: string) {
+    setHasOpenedTaskModal(true);
+    setEditingTaskId(taskId);
+  }
 
   const [editOpen, setEditOpen] = useState(false);
   const [editTitle, setEditTitle] = useState(project.title);
@@ -163,6 +240,9 @@ export function ProjectDetailView({
     if (!text) return;
     setCreatingTask(true);
     try {
+      const minOpenSortOrder = tasks
+        .filter((t) => !isTaskClosed(t.status))
+        .reduce((min, t) => Math.min(min, t.sortOrder ?? 0), 0);
       const created = await apiFetch<TaskItem>("/api/tasks", {
         method: "POST",
         ...jsonBody({
@@ -170,6 +250,7 @@ export function ProjectDetailView({
           priority: quickPriority,
           startDate: today,
           dueDate: today,
+          sortOrder: minOpenSortOrder - 10,
           projectId: project.id,
           goalId: project.goalId ?? null,
         }),
@@ -183,6 +264,63 @@ export function ProjectDetailView({
       toast.error(error instanceof Error ? error.message : "添加待办失败");
     } finally {
       setCreatingTask(false);
+    }
+  }
+
+  async function handleUpdateCategories(next: TaskCategoryOption[]) {
+    const prev = categories;
+    setCategories(next);
+    try {
+      const saved = await apiFetch<TaskCategoryOption[]>("/api/tasks/categories", {
+        method: "PUT",
+        ...jsonBody({ categories: next }),
+      });
+      setCategories(saved);
+    } catch (error) {
+      setCategories(prev);
+      toast.error(error instanceof Error ? error.message : "更新待办类型失败");
+      throw error;
+    }
+  }
+
+  async function handleCreateTaskFromModal(payload: TaskCreatePayload) {
+    const created = await apiFetch<TaskItem>("/api/tasks", {
+      method: "POST",
+      ...jsonBody({
+        ...payload,
+        projectId: payload.projectId ?? project.id,
+        goalId: payload.goalId ?? project.goalId ?? null,
+      }),
+    });
+    const serialized = serializeTask(created as unknown as Parameters<typeof serializeTask>[0]);
+    setTasks((prev) => [serialized, ...prev]);
+    toast.success("已创建待办");
+    router.refresh();
+  }
+
+  async function handleReorderTask(draggedId: string, targetId: string) {
+    const updates = computeManualReorderUpdates(tasks, draggedId, targetId);
+    if (updates.length === 0) return;
+
+    const orderMap = new Map(updates.map((u) => [u.id, u.sortOrder]));
+    const previousTasks = tasks;
+    setTasks((prev) =>
+      prev.map((t) => (orderMap.has(t.id) ? { ...t, sortOrder: orderMap.get(t.id)! } : t)),
+    );
+
+    try {
+      await Promise.all(
+        updates.map((u) =>
+          apiFetch(`/api/tasks/${u.id}`, {
+            method: "PATCH",
+            ...jsonBody({ sortOrder: u.sortOrder }),
+          }),
+        ),
+      );
+      router.refresh();
+    } catch (error) {
+      setTasks(previousTasks);
+      toast.error(error instanceof Error ? error.message : "保存排序失败");
     }
   }
 
@@ -395,11 +533,54 @@ export function ProjectDetailView({
       </header>
 
       <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold tracking-tight">项目待办清单</h2>
-          <Link href="/tasks" className="text-xs font-medium text-[var(--accent)] hover:underline">
-            在日历中查看 →
-          </Link>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-lg font-semibold tracking-tight">项目待办清单</h2>
+            {sortBy === "manual" && tasks.length > 1 ? (
+              <span className="hidden text-xs text-muted sm:inline">拖拽左侧手柄调整顺序</span>
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              value={sortBy}
+              onChange={(v) => {
+                const next = v as ProjectTaskSortBy;
+                setSortBy(next);
+                setSortDirection(next === "updatedAt" || next === "createdAt" ? "desc" : "asc");
+              }}
+              size="sm"
+              className="w-[128px]"
+              aria-label="待办排序方式"
+              options={[
+                { value: "manual", label: "手动排序" },
+                { value: "priority", label: "按优先级" },
+                { value: "dueDate", label: "按截止日期" },
+                { value: "updatedAt", label: "最近更新" },
+                { value: "createdAt", label: "创建时间" },
+                { value: "title", label: "按标题" },
+              ]}
+            />
+            {sortBy !== "manual" ? (
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="outline"
+                onClick={() => setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"))}
+                title={sortDirection === "asc" ? "当前升序，点击切换为降序" : "当前降序，点击切换为升序"}
+                aria-label={sortDirection === "asc" ? "切换为降序" : "切换为升序"}
+              >
+                {sortDirection === "asc" ? (
+                  <ArrowUpNarrowWide className="size-3.5" />
+                ) : (
+                  <ArrowDownWideNarrow className="size-3.5" />
+                )}
+              </Button>
+            ) : null}
+            <Link href="/tasks" className="text-xs font-medium text-[var(--accent)] hover:underline">
+              在日历中查看 →
+            </Link>
+          </div>
         </div>
 
         <form
@@ -436,25 +617,72 @@ export function ProjectDetailView({
           </Button>
         </form>
 
-        {tasks.length === 0 ? (
+        {sortedTasks.length === 0 ? (
           <EmptyState
             title="当前项目下还没有待办任务"
-            description="在上方输入框添加任务，或者在 /tasks 详情抽屉中把现有任务归属到本项目。"
+            description="在上方输入框添加任务，或者在 /tasks 详情中把现有任务归属到本项目。"
           />
         ) : (
           <div className="surface-card divide-y divide-line overflow-hidden">
-            {tasks.map((task) => {
+            {sortedTasks.map((task) => {
               const done = task.status === "done";
               const span = getTaskDateSpan(task);
               const dateLabel = formatTaskDateSpan(task);
               const overdue = !done && Boolean(span && span.end < today);
               const recLabel = formatRecurrenceLabel(task.recurrenceRule);
               const subDone = task.subtasks.filter((s) => s.completed).length;
+              const isManualMode = sortBy === "manual";
+              const draggingTask = draggingTaskId
+                ? tasks.find((t) => t.id === draggingTaskId) ?? null
+                : null;
+              const canDropHere =
+                isManualMode &&
+                Boolean(draggingTask) &&
+                draggingTask!.id !== task.id &&
+                isTaskClosed(draggingTask!.status) === isTaskClosed(task.status);
+              const isDropTarget = dropTargetTaskId === task.id && canDropHere;
 
               return (
                 <div
                   key={task.id}
-                  onClick={() => setEditingTaskId(task.id)}
+                  draggable={isManualMode}
+                  onDragStart={(e) => {
+                    if (!isManualMode) return;
+                    setDraggingTaskId(task.id);
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData("text/project-task-id", task.id);
+                  }}
+                  onDragEnd={() => {
+                    setDraggingTaskId(null);
+                    setDropTargetTaskId(null);
+                  }}
+                  onDragOver={(e) => {
+                    if (!isManualMode || !draggingTask) return;
+                    if (
+                      draggingTask.id === task.id ||
+                      isTaskClosed(draggingTask.status) !== isTaskClosed(task.status)
+                    ) {
+                      return;
+                    }
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    if (dropTargetTaskId !== task.id) setDropTargetTaskId(task.id);
+                  }}
+                  onDragLeave={() => {
+                    if (dropTargetTaskId === task.id) setDropTargetTaskId(null);
+                  }}
+                  onDrop={(e) => {
+                    if (!isManualMode) return;
+                    e.preventDefault();
+                    const draggedId =
+                      e.dataTransfer.getData("text/project-task-id") || draggingTaskId;
+                    setDraggingTaskId(null);
+                    setDropTargetTaskId(null);
+                    if (draggedId && draggedId !== task.id) {
+                      void handleReorderTask(draggedId, task.id);
+                    }
+                  }}
+                  onClick={() => openTaskEditor(task.id)}
                   onContextMenu={(e) => {
                     openContextMenu(e, {
                       title: task.title,
@@ -463,7 +691,7 @@ export function ProjectDetailView({
                           type: "item",
                           label: "编辑任务",
                           icon: <Edit3 />,
-                          onSelect: () => setEditingTaskId(task.id),
+                          onSelect: () => openTaskEditor(task.id),
                         },
                         {
                           type: "item",
@@ -494,8 +722,21 @@ export function ProjectDetailView({
                       ],
                     });
                   }}
-                  className="flex cursor-pointer items-center gap-3.5 px-4 py-3 transition-colors hover:bg-surface-2/50"
+                  className={cn(
+                    "flex cursor-pointer items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-2/50",
+                    draggingTaskId === task.id && "opacity-50",
+                    isDropTarget && "bg-[var(--primitive-info-surface)]/45 ring-1 ring-inset ring-[var(--accent)]",
+                  )}
                 >
+                  {isManualMode ? (
+                    <span
+                      title="拖拽排序"
+                      aria-hidden="true"
+                      className="grid size-4 shrink-0 cursor-grab place-items-center text-muted/55 hover:text-ink active:cursor-grabbing"
+                    >
+                      <GripVertical className="size-3.5" />
+                    </span>
+                  ) : null}
                   <button
                     type="button"
                     onClick={(e) => {
@@ -560,20 +801,26 @@ export function ProjectDetailView({
         )}
       </section>
 
-      <TaskDetailSheet
-        task={editingTask}
-        open={Boolean(editingTask)}
-        onOpenChange={(open) => {
-          if (!open) setEditingTaskId(null);
-        }}
-        projectOptions={projectOptions}
-        goalOptions={goalOptions}
-        onSave={handlePatchTask}
-        onDelete={handleDeleteTask}
-        onAddSubtask={handleAddSubtask}
-        onToggleSubtask={handleToggleSubtask}
-        onDeleteSubtask={handleDeleteSubtask}
-      />
+      {hasOpenedTaskModal ? (
+        <TaskNotionModal
+          open={Boolean(editingTask)}
+          onOpenChange={(open) => {
+            if (!open) setEditingTaskId(null);
+          }}
+          mode="edit"
+          task={editingTask}
+          categories={categories}
+          onUpdateCategories={handleUpdateCategories}
+          projectOptions={projectOptions}
+          goalOptions={goalOptions}
+          onCreate={handleCreateTaskFromModal}
+          onSave={handlePatchTask}
+          onDelete={handleDeleteTask}
+          onAddSubtask={handleAddSubtask}
+          onToggleSubtask={handleToggleSubtask}
+          onDeleteSubtask={handleDeleteSubtask}
+        />
+      ) : null}
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent title="编辑项目信息" className="max-w-2xl">

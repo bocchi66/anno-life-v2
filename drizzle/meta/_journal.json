@@ -92,6 +92,20 @@
       "when": 1798634000000,
       "tag": "0012_document_folders",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798874000000,
+      "tag": "0013_focus_immersive_videos",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798875000000,
+      "tag": "0014_focus_video_qualities",
+      "breakpoints": true
     }
   ]
 }

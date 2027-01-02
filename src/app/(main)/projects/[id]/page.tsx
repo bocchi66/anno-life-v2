@@ -12,6 +12,7 @@ import {
   listGoalsWithDetails,
   listProjectsWithStats,
 } from "@/lib/goals";
+import { getTaskCategories } from "@/lib/settings";
 import { isUuid } from "@/lib/validation";
 
 export const metadata: Metadata = { title: "项目详情" };
@@ -25,11 +26,12 @@ export default async function ProjectDetailPage({
   const { id } = await params;
   if (!isUuid(id)) notFound();
 
-  const [detail, areas, goals, projects] = await Promise.all([
+  const [detail, areas, goals, projects, taskCategories] = await Promise.all([
     getProjectDetail(id).catch(() => null),
     listFocusAreas().catch(() => []),
     listGoalsWithDetails().catch(() => []),
     listProjectsWithStats().catch(() => []),
+    getTaskCategories().catch(() => undefined),
   ]);
 
   if (!detail) notFound();
@@ -39,6 +41,7 @@ export default async function ProjectDetailPage({
       initialDetail={serializeProjectDetail(detail)}
       areas={areas.map(serializeFocusArea)}
       goals={goals.map(serializeGoal)}
+      initialCategories={taskCategories}
       projectOptions={projects
         .filter((p) => p.status !== "archived")
         .map((p) => ({ id: p.id, title: p.title, goalId: p.goalId }))}

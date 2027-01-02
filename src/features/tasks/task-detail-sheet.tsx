@@ -357,7 +357,7 @@ export function TaskDetailSheet({
                 <TaskMarkdownEditor
                   value={description}
                   onChange={setDescription}
-                  initialMode="edit"
+                  initialMode={task.description?.trim() ? "preview" : "edit"}
                   allowSplit={false}
                   minHeightPx={200}
                   entityType="task"

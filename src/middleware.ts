@@ -10,6 +10,7 @@ const PUBLIC_PREFIXES = [
   "/sw.js",
   "/icons/",
   "/fonts/",
+  "/wallpapers/",
   "/logo.svg",
   "/favicon.ico",
 ];

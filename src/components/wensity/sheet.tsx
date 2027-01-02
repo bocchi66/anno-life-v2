@@ -124,7 +124,7 @@ export function SheetContent({
           {...props}
         >
           {hasProvidedTitle ? null : <BaseDialog.Title className="sr-only">{accessibilityTitle}</BaseDialog.Title>}
-          <div className="relative flex h-full min-h-0 flex-col">
+          <div className="relative flex h-full min-h-0 flex-1 flex-col">
             {children}
             {showClose ? (
               <BaseDialog.Close
@@ -148,18 +148,18 @@ export function SheetContent({
 }
 
 export function SheetHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div data-carve="bottom" className={cn("px-5 py-4 sm:px-6 sm:py-5", className)} {...props} />;
+  return <div data-carve="bottom" className={cn("shrink-0 px-5 py-4 sm:px-6 sm:py-5", className)} {...props} />;
 }
 
 export function SheetBody({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5", className)} {...props} />;
+  return <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 sm:py-5", className)} {...props} />;
 }
 
 export function SheetFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       data-surface="footer"
-      className={cn("flex flex-col-reverse gap-2 px-5 py-4 sm:flex-row sm:justify-end sm:px-6", className)}
+      className={cn("flex shrink-0 flex-col-reverse gap-2 px-5 py-4 sm:flex-row sm:justify-end sm:px-6", className)}
       {...props}
     />
   );
