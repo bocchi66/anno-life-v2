@@ -179,7 +179,14 @@ export interface TikHubResolveOptions {
 }
 
 const ALLOWED_MEDIA_HOST_SUFFIXES: Record<FocusVideoPlatform, readonly string[]> = {
-  bilibili: ["bilivideo.com", "bilivideo.cn", "hdslb.com", "akamaized.net"],
+  bilibili: [
+    "bilivideo.com",
+    "bilivideo.cn",
+    "bilivideo.net",
+    "acgvideo.com",
+    "hdslb.com",
+    "akamaized.net",
+  ],
   douyin: [
     "zjcdn.com",
     "douyinvod.com",
@@ -194,6 +201,80 @@ const ALLOWED_MEDIA_HOST_SUFFIXES: Record<FocusVideoPlatform, readonly string[]>
   ],
   youtube: ["googlevideo.com", "youtube.com", "ytimg.com"],
 };
+
+export function isPrivateOrReservedIp(ip: string): boolean {
+  let lower = ip.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  const zoneIdx = lower.indexOf("%");
+  if (zoneIdx >= 0) lower = lower.slice(0, zoneIdx);
+  if (!lower) return true;
+
+  if (lower.startsWith("::ffff:")) {
+    const mapped = lower.slice("::ffff:".length);
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(mapped)) {
+      lower = mapped;
+    } else if (/^[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(mapped)) {
+      const [hi, lo] = mapped.split(":").map((h) => parseInt(h, 16));
+      lower = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+    }
+  }
+
+  const v4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(lower);
+  if (v4Match) {
+    const octets = [
+      Number(v4Match[1]),
+      Number(v4Match[2]),
+      Number(v4Match[3]),
+      Number(v4Match[4]),
+    ];
+    if (octets.some((n) => n < 0 || n > 255)) return true;
+    const [a, b, c] = octets;
+    if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 198 && (b === 18 || b === 19)) return true;
+    if (a === 198 && b === 51 && c === 100) return true;
+    if (a === 203 && b === 0 && c === 113) return true;
+    return false;
+  }
+
+  if (!lower.includes(":")) return true;
+  if (
+    lower === "::" ||
+    lower === "::1" ||
+    lower === "0:0:0:0:0:0:0:0" ||
+    lower === "0:0:0:0:0:0:0:1"
+  ) {
+    return true;
+  }
+  const firstHextet = lower.startsWith("::") ? "0" : lower.split(":")[0];
+  const firstWord = parseInt(firstHextet || "0", 16);
+  if (Number.isNaN(firstWord)) return true;
+  if ((firstWord & 0xfe00) === 0xfc00) return true;
+  if ((firstWord & 0xffc0) === 0xfe80) return true;
+  if ((firstWord & 0xff00) === 0xff00) return true;
+  return false;
+}
+
+export function resolveSafeMediaContentType(
+  upstreamContentType: string | null | undefined,
+  track: "video" | "audio",
+): string {
+  const fallback = track === "audio" ? "audio/mp4" : "video/mp4";
+  if (!upstreamContentType || typeof upstreamContentType !== "string") {
+    return fallback;
+  }
+  const baseMime = upstreamContentType.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (track === "video" && baseMime.startsWith("video/")) {
+    return upstreamContentType.trim();
+  }
+  if (track === "audio" && baseMime.startsWith("audio/")) {
+    return upstreamContentType.trim();
+  }
+  return fallback;
+}
 
 function isPrivateOrLiteralIpHost(hostname: string): boolean {
   const lower = hostname.toLowerCase();
@@ -392,15 +473,63 @@ interface BiliDashStream {
   height?: number;
 }
 
-function pickStreamUrl(item: BiliDashStream | undefined): string | null {
-  if (!item) return null;
-  return (
-    upgradeHttps(item.baseUrl) ??
-    upgradeHttps(item.base_url) ??
-    upgradeHttps(item.backupUrl?.[0]) ??
-    upgradeHttps(item.backup_url?.[0]) ??
-    null
-  );
+function scoreBilibiliStreamUrl(rawUrl: string): number {
+  try {
+    const u = new URL(rawUrl);
+    const host = u.hostname.toLowerCase();
+    const hasCustomPort = Boolean(u.port && u.port !== "443" && u.port !== "80");
+    if (host === "akamaized.net" || host.endsWith(".akamaized.net")) {
+      return 10;
+    }
+    if (hasCustomPort || host.includes(".mcdn.") || host.startsWith("mcdn.")) {
+      return 20;
+    }
+    if (
+      host.endsWith(".bilivideo.com") ||
+      host.endsWith(".bilivideo.cn") ||
+      host.endsWith(".bilivideo.net") ||
+      host.endsWith(".acgvideo.com")
+    ) {
+      if (/^upos-[a-z0-9-]+-mirror(cos|ali|bd|hw)(o\d+|b)?\./.test(host)) {
+        return 100;
+      }
+      if (host.includes("mirrorcosov")) {
+        return 85;
+      }
+      if (host.includes("mirror")) {
+        return 80;
+      }
+      return 70;
+    }
+    return 50;
+  } catch {
+    return 0;
+  }
+}
+
+export function rankBilibiliStreamUrls(item: BiliDashStream | undefined): string[] {
+  if (!item) return [];
+  const rawList = [
+    item.baseUrl,
+    item.base_url,
+    ...(item.backupUrl ?? []),
+    ...(item.backup_url ?? []),
+  ];
+  const seen = new Set<string>();
+  const valid: Array<{ url: string; score: number; index: number }> = [];
+  for (const raw of rawList) {
+    const upgraded = upgradeHttps(raw);
+    if (!upgraded || seen.has(upgraded)) continue;
+    seen.add(upgraded);
+    if (!isAllowedMediaProxyUrl(upgraded, "bilibili")) continue;
+    valid.push({
+      url: upgraded,
+      score: scoreBilibiliStreamUrl(upgraded),
+      index: valid.length,
+    });
+  }
+  valid.sort((a, b) => b.score - a.score || a.index - b.index);
+  return valid.map((entry) => entry.url);
 }
 
 const BILI_QUALITY_LABELS: Record<number, { key: string; label: string; height: number }> = {
@@ -552,6 +681,7 @@ async function resolveBilibiliVideo(
   }
 
   let bestAudioUrl: string | null = null;
+  let bestBackupAudioUrls: string[] = [];
   const dashVideos = playData?.dash?.video ?? [];
   const dashAudios = playData?.dash?.audio ?? [];
 
@@ -560,9 +690,10 @@ async function resolveBilibiliVideo(
       .slice()
       .sort((a, b) => (b.bandwidth ?? 0) - (a.bandwidth ?? 0));
     for (const aCandidate of sortedAudios) {
-      const aUrl = pickStreamUrl(aCandidate);
-      if (aUrl && isAllowedMediaProxyUrl(aUrl, "bilibili")) {
-        bestAudioUrl = aUrl;
+      const rankedAudioUrls = rankBilibiliStreamUrls(aCandidate);
+      if (rankedAudioUrls.length > 0) {
+        bestAudioUrl = rankedAudioUrls[0];
+        bestBackupAudioUrls = rankedAudioUrls.slice(1, 4);
         break;
       }
     }
@@ -573,8 +704,8 @@ async function resolveBilibiliVideo(
   if (dashVideos.length > 0) {
     const groups = new Map<string, BiliDashStream[]>();
     for (const stream of dashVideos) {
-      const url = pickStreamUrl(stream);
-      if (!url || !isAllowedMediaProxyUrl(url, "bilibili")) continue;
+      const rankedUrls = rankBilibiliStreamUrls(stream);
+      if (rankedUrls.length === 0) continue;
       const mapped = stream.id ? BILI_QUALITY_LABELS[stream.id] : undefined;
       const fallbackHeight =
         stream.width && stream.height ? Math.min(stream.width, stream.height) : (stream.height ?? 480);
@@ -588,11 +719,27 @@ async function resolveBilibiliVideo(
       const h264Group = group.filter(
         (v) => v.codecid === 7 || (v.codecs ?? "").toLowerCase().includes("avc1"),
       );
-      const picked = (h264Group.length > 0 ? h264Group : group)
+      const av1Group = group.filter(
+        (v) => v.codecid === 13 || (v.codecs ?? "").toLowerCase().includes("av01"),
+      );
+      const codecPool =
+        h264Group.length > 0 ? h264Group : av1Group.length > 0 ? av1Group : group;
+      const sortedPool = codecPool
         .slice()
-        .sort((a, b) => (b.bandwidth ?? 0) - (a.bandwidth ?? 0))[0];
-      const url = pickStreamUrl(picked);
-      if (!picked || !url) continue;
+        .sort((a, b) => (b.bandwidth ?? 0) - (a.bandwidth ?? 0));
+
+      let picked: BiliDashStream | undefined;
+      let rankedVideoUrls: string[] = [];
+      for (const candidate of sortedPool) {
+        const urls = rankBilibiliStreamUrls(candidate);
+        if (urls.length > 0) {
+          picked = candidate;
+          rankedVideoUrls = urls;
+          break;
+        }
+      }
+      if (!picked || rankedVideoUrls.length === 0) continue;
+
       const mapped = picked.id ? BILI_QUALITY_LABELS[picked.id] : undefined;
       const height =
         mapped?.height ??
@@ -602,20 +749,35 @@ async function resolveBilibiliVideo(
         label: mapped?.label ?? `${height}P`,
         height,
         bandwidth: picked.bandwidth ?? null,
-        videoUrl: url,
+        videoUrl: rankedVideoUrls[0],
         audioUrl: bestAudioUrl,
+        backupVideoUrls: rankedVideoUrls.slice(1, 4),
+        backupAudioUrls: bestBackupAudioUrls,
       });
     }
   } else if (playData?.durl && playData.durl.length > 0) {
-    const dUrl = upgradeHttps(playData.durl[0]?.url) ?? upgradeHttps(playData.durl[0]?.backup_url?.[0]);
-    if (dUrl && isAllowedMediaProxyUrl(dUrl, "bilibili")) {
+    const rawDurls = [playData.durl[0]?.url, ...(playData.durl[0]?.backup_url ?? [])];
+    const durlCandidates: string[] = [];
+    for (const raw of rawDurls) {
+      const upgraded = upgradeHttps(raw);
+      if (
+        upgraded &&
+        !durlCandidates.includes(upgraded) &&
+        isAllowedMediaProxyUrl(upgraded, "bilibili")
+      ) {
+        durlCandidates.push(upgraded);
+      }
+    }
+    if (durlCandidates.length > 0) {
       streamVariants.push({
         key: "480p",
         label: "MP4",
         height: 480,
         bandwidth: null,
-        videoUrl: dUrl,
+        videoUrl: durlCandidates[0],
         audioUrl: null,
+        backupVideoUrls: durlCandidates.slice(1, 4),
+        backupAudioUrls: [],
       });
     }
   }

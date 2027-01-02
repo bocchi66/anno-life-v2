@@ -925,6 +925,8 @@ export interface FocusVideoStreamVariant {
   bandwidth?: number | null;
   videoUrl: string;
   audioUrl: string | null;
+  backupVideoUrls?: string[];
+  backupAudioUrls?: string[];
 }
 
 export const focusVideoBackgrounds = pgTable(

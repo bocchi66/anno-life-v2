@@ -1,14 +1,144 @@
+import { lookup } from "node:dns/promises";
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { FocusVideoPlatform } from "@/lib/focus-immersive";
 import { rejectRevokedSession } from "@/lib/session";
-import { getMediaProxyHeaders, isAllowedMediaProxyUrl } from "@/lib/tikhub";
+import {
+  getMediaProxyHeaders,
+  isAllowedMediaProxyUrl,
+  isPrivateOrReservedIp,
+  resolveSafeMediaContentType,
+} from "@/lib/tikhub";
 import { isUuid } from "@/lib/validation";
 import { providerFetch } from "@/providers/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const MAX_REDIRECT_HOPS = 4;
+const CONNECT_TIMEOUT_MS = 10_000;
+
+class DisallowedMediaRedirectError extends Error {
+  constructor(message = "Disallowed media redirect") {
+    super(message);
+    this.name = "DisallowedMediaRedirectError";
+  }
+}
+
+function isLocalOrPrivateLiteralHost(hostname: string): boolean {
+  const lower = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!lower || lower === "localhost" || lower.endsWith(".local") || lower.endsWith(".internal")) {
+    return true;
+  }
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(lower) || lower.includes(":")) {
+    return isPrivateOrReservedIp(lower);
+  }
+  return false;
+}
+
+async function isSafeRedirectTarget(
+  rawUrl: string,
+  platform: FocusVideoPlatform,
+): Promise<boolean> {
+  let u: URL;
+  try {
+    u = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") {
+    return false;
+  }
+  if (isAllowedMediaProxyUrl(rawUrl, platform)) {
+    return true;
+  }
+  if (isLocalOrPrivateLiteralHost(u.hostname)) {
+    return false;
+  }
+
+  const hasOutboundProxy = Boolean(
+    (
+      process.env.HTTPS_PROXY ||
+      process.env.HTTP_PROXY ||
+      process.env.https_proxy ||
+      process.env.http_proxy ||
+      ""
+    ).trim(),
+  );
+  if (hasOutboundProxy) {
+    return true;
+  }
+
+  try {
+    const cleanHost = u.hostname.replace(/^\[|\]$/g, "");
+    const addrs = await lookup(cleanHost, { all: true });
+    if (addrs.length === 0 || addrs.some((entry) => isPrivateOrReservedIp(entry.address))) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function fetchWithSafeRedirects(
+  initialUrl: string,
+  platform: FocusVideoPlatform,
+  headers: Record<string, string>,
+  clientSignal: AbortSignal,
+): Promise<Response> {
+  let currentUrl = initialUrl;
+
+  for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
+    if (clientSignal.aborted) {
+      const err = new Error("Aborted");
+      err.name = "AbortError";
+      throw err;
+    }
+
+    const hopController = new AbortController();
+    const onClientAbort = () => hopController.abort(clientSignal.reason);
+    clientSignal.addEventListener("abort", onClientAbort, { once: true });
+    const connectTimer = setTimeout(() => {
+      hopController.abort(new Error("Upstream connect timeout"));
+    }, CONNECT_TIMEOUT_MS);
+
+    let response: Response;
+    try {
+      response = await providerFetch(currentUrl, {
+        method: "GET",
+        headers,
+        redirect: "manual",
+        signal: hopController.signal,
+      });
+    } catch (error) {
+      clearTimeout(connectTimer);
+      clientSignal.removeEventListener("abort", onClientAbort);
+      throw error;
+    }
+    clearTimeout(connectTimer);
+
+    if (response.status >= 300 && response.status < 400) {
+      clientSignal.removeEventListener("abort", onClientAbort);
+      const location = response.headers.get("location");
+      await response.body?.cancel().catch(() => {});
+      if (!location || hop === MAX_REDIRECT_HOPS) {
+        return response;
+      }
+      const nextUrl = new URL(location, currentUrl).toString();
+      if (!(await isSafeRedirectTarget(nextUrl, platform))) {
+        throw new DisallowedMediaRedirectError();
+      }
+      currentUrl = nextUrl;
+      continue;
+    }
+
+    return response;
+  }
+
+  throw new Error("Too many redirects");
+}
 
 export async function GET(
   request: Request,
@@ -42,11 +172,32 @@ export async function GET(
   const matchedVariant = qualityParam
     ? variants.find((v) => v.key.toLowerCase() === qualityParam.toLowerCase())
     : undefined;
-  const targetUrl =
+
+  const rawCandidates =
     track === "audio"
-      ? (matchedVariant?.audioUrl ?? row.audioStreamUrl)
-      : (matchedVariant?.videoUrl ?? row.videoStreamUrl);
-  if (!targetUrl || !isAllowedMediaProxyUrl(targetUrl, platform)) {
+      ? [
+          matchedVariant?.audioUrl,
+          ...(matchedVariant?.backupAudioUrls ?? []),
+          row.audioStreamUrl,
+        ]
+      : [
+          matchedVariant?.videoUrl,
+          ...(matchedVariant?.backupVideoUrls ?? []),
+          row.videoStreamUrl,
+        ];
+
+  const candidateUrls: string[] = [];
+  for (const raw of rawCandidates) {
+    if (
+      raw &&
+      !candidateUrls.includes(raw) &&
+      isAllowedMediaProxyUrl(raw, platform)
+    ) {
+      candidateUrls.push(raw);
+    }
+  }
+
+  if (candidateUrls.length === 0) {
     return new Response("Stream unavailable", { status: 404 });
   }
 
@@ -58,50 +209,80 @@ export async function GET(
     upstreamHeaders.range = range;
   }
 
-  try {
-    const controller = new AbortController();
-    const onAbort = () => controller.abort();
-    request.signal.addEventListener("abort", onAbort, { once: true });
+  let lastStatus = 502;
+  let lastHost = "";
+  let lastErrorMsg = "";
 
-    const upstream = await providerFetch(targetUrl, {
-      method: "GET",
-      headers: upstreamHeaders,
-      signal: controller.signal,
-    });
-
-    const finalUrl = upstream.url || targetUrl;
-    if (!isAllowedMediaProxyUrl(finalUrl, platform)) {
-      return new Response("Disallowed media redirect", { status: 403 });
+  for (const targetUrl of candidateUrls) {
+    try {
+      lastHost = new URL(targetUrl).hostname;
+    } catch {
+      lastHost = "";
     }
 
-    if (!upstream.ok && upstream.status !== 206) {
-      return new Response(`Upstream media error (${upstream.status})`, {
-        status: upstream.status === 403 || upstream.status === 410 ? 410 : 502,
-      });
-    }
+    try {
+      const upstream = await fetchWithSafeRedirects(
+        targetUrl,
+        platform,
+        upstreamHeaders,
+        request.signal,
+      );
 
-    const resHeaders = new Headers();
-    const defaultMime = track === "audio" ? "audio/mp4" : "video/mp4";
-    resHeaders.set("content-type", upstream.headers.get("content-type") || defaultMime);
-    for (const headerName of ["content-length", "content-range", "accept-ranges"]) {
-      const val = upstream.headers.get(headerName);
-      if (val) resHeaders.set(headerName, val);
-    }
-    if (!resHeaders.has("accept-ranges")) {
-      resHeaders.set("accept-ranges", "bytes");
-    }
-    resHeaders.set("cache-control", "private, no-store");
-    resHeaders.set("x-content-type-options", "nosniff");
+      if (upstream.ok || upstream.status === 206) {
+        const resHeaders = new Headers();
+        resHeaders.set(
+          "content-type",
+          resolveSafeMediaContentType(upstream.headers.get("content-type"), track),
+        );
+        for (const headerName of ["content-length", "content-range", "accept-ranges"]) {
+          const val = upstream.headers.get(headerName);
+          if (val) resHeaders.set(headerName, val);
+        }
+        if (!resHeaders.has("accept-ranges")) {
+          resHeaders.set("accept-ranges", "bytes");
+        }
+        resHeaders.set("cache-control", "private, no-store");
+        resHeaders.set("x-content-type-options", "nosniff");
+        resHeaders.set("x-accel-buffering", "no");
 
-    return new NextResponse(upstream.body, {
-      status: upstream.status,
-      headers: resHeaders,
-    });
-  } catch (error) {
-    if (error instanceof Error && error.name === "AbortError") {
-      return new Response(null, { status: 499 });
+        return new NextResponse(upstream.body, {
+          status: upstream.status,
+          headers: resHeaders,
+        });
+      }
+
+      lastStatus = upstream.status;
+      lastErrorMsg = `HTTP ${upstream.status}`;
+      await upstream.body?.cancel().catch(() => {});
+    } catch (error) {
+      if (error instanceof DisallowedMediaRedirectError) {
+        console.warn("[focus.video.stream] disallowed redirect", {
+          id,
+          platform,
+          track,
+          host: lastHost,
+        });
+        return new Response("Disallowed media redirect", { status: 403 });
+      }
+      if (request.signal.aborted) {
+        return new Response(null, { status: 499 });
+      }
+      lastStatus = 502;
+      lastErrorMsg = error instanceof Error ? error.message : String(error);
     }
-    console.warn("[focus.video.stream]", error instanceof Error ? error.message : error);
-    return new Response("Media stream proxy failed", { status: 502 });
   }
+
+  console.warn("[focus.video.stream] all candidates failed", {
+    id,
+    platform,
+    track,
+    triedCount: candidateUrls.length,
+    lastStatus,
+    lastHost,
+    lastErrorMsg,
+  });
+
+  return new Response(`Upstream media error (${lastStatus})`, {
+    status: lastStatus === 403 || lastStatus === 410 ? 410 : 502,
+  });
 }

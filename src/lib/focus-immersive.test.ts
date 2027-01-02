@@ -32,7 +32,13 @@ import {
   uploadFocusWallpaper,
 } from "@/lib/focus-immersive-server";
 import { getFocusImmersivePrefs, saveFocusImmersivePrefs } from "@/lib/settings";
-import { isAllowedMediaProxyUrl, normalizeBilibiliCookie } from "@/lib/tikhub";
+import {
+  isAllowedMediaProxyUrl,
+  isPrivateOrReservedIp,
+  normalizeBilibiliCookie,
+  rankBilibiliStreamUrls,
+  resolveSafeMediaContentType,
+} from "@/lib/tikhub";
 
 const PNG_1X1_BUFFER = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
@@ -118,6 +124,41 @@ describe("focus-immersive input parsing & SSRF whitelist", () => {
     expect(isAllowedMediaProxyUrl("http://169.254.169.254/latest/meta-data", "youtube")).toBe(false);
     expect(isAllowedMediaProxyUrl("https://localhost/evil.mp4", "douyin")).toBe(false);
     expect(isAllowedMediaProxyUrl("https://evil.example.com/demo.mp4", "bilibili")).toBe(false);
+
+    // Redirect target SSRF IP checks (including IPv4-mapped IPv6 & cloud metadata)
+    expect(isPrivateOrReservedIp("127.0.0.1")).toBe(true);
+    expect(isPrivateOrReservedIp("10.0.0.5")).toBe(true);
+    expect(isPrivateOrReservedIp("172.16.0.1")).toBe(true);
+    expect(isPrivateOrReservedIp("192.168.1.10")).toBe(true);
+    expect(isPrivateOrReservedIp("169.254.169.254")).toBe(true);
+    expect(isPrivateOrReservedIp("100.64.0.1")).toBe(true);
+    expect(isPrivateOrReservedIp("::1")).toBe(true);
+    expect(isPrivateOrReservedIp("fc00::1")).toBe(true);
+    expect(isPrivateOrReservedIp("fe80::1")).toBe(true);
+    expect(isPrivateOrReservedIp("::ffff:127.0.0.1")).toBe(true);
+    expect(isPrivateOrReservedIp("223.5.5.5")).toBe(false);
+    expect(isPrivateOrReservedIp("119.29.29.29")).toBe(false);
+
+    // Upstream Content-Type normalization (Bilibili domestic CDN octet-stream -> video/mp4 or audio/mp4)
+    expect(resolveSafeMediaContentType("application/octet-stream", "video")).toBe("video/mp4");
+    expect(resolveSafeMediaContentType("application/octet-stream", "audio")).toBe("audio/mp4");
+    expect(resolveSafeMediaContentType(null, "video")).toBe("video/mp4");
+    expect(resolveSafeMediaContentType("video/webm; codecs=vp9", "video")).toBe("video/webm; codecs=vp9");
+    expect(resolveSafeMediaContentType("audio/mp4", "audio")).toBe("audio/mp4");
+
+    // Bilibili CDN ranking prefers domestic UPOS mirror over mcdn/akamai and keeps backups
+    const ranked = rankBilibiliStreamUrls({
+      baseUrl: "https://upos-hz-mirrorakam.akamaized.net/test.m4s",
+      backupUrl: [
+        "https://xy123.mcdn.bilivideo.cn:486/test.m4s",
+        "http://upos-sz-mirrorcos.bilivideo.com/test.m4s",
+        "https://upos-sz-mirrorhw.bilivideo.com/test.m4s",
+      ],
+    });
+    expect(ranked[0]).toBe("https://upos-sz-mirrorcos.bilivideo.com/test.m4s");
+    expect(ranked[1]).toBe("https://upos-sz-mirrorhw.bilivideo.com/test.m4s");
+    expect(ranked[ranked.length - 1]).toBe("https://upos-hz-mirrorakam.akamaized.net/test.m4s");
+    expect(ranked).toHaveLength(4);
   });
 
   it("clamps immersive prefs including widget layout/quality and checks stream cache freshness", () => {

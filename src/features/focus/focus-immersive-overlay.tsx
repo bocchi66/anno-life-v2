@@ -187,6 +187,7 @@ export function FocusImmersiveOverlay({
 
   const savePrefsTimerRef = useRef<number | null>(null);
   const autoResumedVideoIdRef = useRef<string | null>(null);
+  const autoRefreshedVideoKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -362,6 +363,14 @@ export function FocusImmersiveOverlay({
       setYtQualityKey(null);
       setYtQualityLabel(null);
       setYtAvailableQualities([]);
+      if (options.forceRefresh) {
+        autoRefreshedVideoKeyRef.current = `${itemId}:${options.quality ?? ""}`;
+      } else if (
+        autoRefreshedVideoKeyRef.current &&
+        !autoRefreshedVideoKeyRef.current.startsWith(`${itemId}:`)
+      ) {
+        autoRefreshedVideoKeyRef.current = null;
+      }
       const keepTime = options.preserveTime && videoRef.current ? videoRef.current.currentTime : 0;
       pendingSeekTimeRef.current = keepTime;
       if (!options.preserveTime) {
@@ -1180,8 +1189,24 @@ export function FocusImmersiveOverlay({
                 setFallbackToProxy(true);
                 return;
               }
+              if (
+                activePlayback &&
+                activePlayback.platform !== "youtube" &&
+                !loadingVideoId
+              ) {
+                const refreshKey = `${activePlayback.id}:${activePlayback.qualityKey ?? ""}`;
+                if (autoRefreshedVideoKeyRef.current !== refreshKey) {
+                  autoRefreshedVideoKeyRef.current = refreshKey;
+                  void playVideoItem(activePlayback.id, {
+                    forceRefresh: true,
+                    quality: activePlayback.qualityKey ?? undefined,
+                    preserveTime: true,
+                  });
+                  return;
+                }
+              }
               setVideoReady(false);
-              toast.error("视频流播放失败，可尝试在右侧抽屉点击刷新流地址");
+              toast.error("视频流播放失败，可尝试在右侧抽屉点击刷新流地址或切换画质");
             }}
             className={cn(
               "absolute inset-0 h-full w-full transition-opacity duration-500",
